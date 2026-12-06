@@ -1,10 +1,5 @@
 import { steps, tracks, type Pattern } from "./pattern.ts"
 
-export interface Edit {
-  action: string
-  args: string[]
-}
-
 export function parseInteger(value: string, min: number, max: number) {
   if (!/^\d+$/.test(value)) return -1
   const number = Number(value)
@@ -12,11 +7,17 @@ export function parseInteger(value: string, min: number, max: number) {
 }
 
 export function editBeat(pattern: Pattern, action: string, args: readonly string[]) {
-  if (action === "pattern") {
+  if (action === "pattern" || action === "accent") {
     const row = tracks.indexOf(args[0] ?? "")
     const indexes = args.slice(1).map((arg) => parseInteger(arg, 1, steps))
     if (row < 0 || indexes.includes(-1)) throw new Error("Expected a track followed by steps 1–16.")
+    if (action === "accent") {
+      pattern.accents[row] = pattern.accents[row].map((_, i) => indexes.includes(i + 1))
+      pattern.grid[row] = pattern.grid[row].map((hit, i) => hit || pattern.accents[row][i])
+      return `${tracks[row]} accents → ${indexes.join(", ") || "cleared"}`
+    }
     pattern.grid[row] = pattern.grid[row].map((_, i) => indexes.includes(i + 1))
+    pattern.accents[row] = pattern.accents[row].map((accent, i) => accent && pattern.grid[row][i])
     return `${tracks[row]} → ${indexes.join(", ") || "cleared"}`
   }
   if (action === "tempo") {
@@ -45,6 +46,7 @@ export function previewPrompt(input: string, pattern: Pattern) {
     const house = /^(?:make a )?house beat(?: at (\d+) bpm)?(?: with (\d+)% swing)?$/.exec(clause)
     const replace = /^(?:put |set )?(?:the )?(kick|clap|hat|bass) (?:on|to) (?:steps? )?([\d, ]+)$/.exec(clause)
     const add = /^add (?:a )?(kick|clap|hat|bass) (?:on|at) step (\d+)$/.exec(clause)
+    const accent = /^accent (?:the )?(kick|clap|hat|bass) (?:on|at) (?:steps? )?([\d, ]+)$/.exec(clause)
     const clear = /^clear (?:the )?(kick|clap|hat|bass)$/.exec(clause)
     if (house) {
       changes.push(editBeat(pattern, "pattern", ["kick", "1", "5", "9", "13"]))
@@ -60,7 +62,8 @@ export function previewPrompt(input: string, pattern: Pattern) {
       const active = pattern.grid[row].flatMap((hit, i) => hit ? [String(i + 1)] : [])
       if (!active.includes(add[2])) active.push(add[2])
       changes.push(editBeat(pattern, "pattern", [add[1], ...active]))
-    } else if (clear) changes.push(editBeat(pattern, "pattern", [clear[1]]))
+    } else if (accent) changes.push(editBeat(pattern, "accent", [accent[1], ...accent[2].trim().split(/[, ]+/)]))
+    else if (clear) changes.push(editBeat(pattern, "pattern", [clear[1]]))
     else if (clause === "play" || clause === "start playback") transport = "play"
     else if (clause === "pause" || clause === "pause playback") transport = "pause"
     else throw new Error("Unrecognized request. Try: add a hat on step 16")

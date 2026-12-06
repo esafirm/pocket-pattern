@@ -16,7 +16,7 @@ test("keyboard, mouse, and MCP edit the same live pattern", () => {
   })
 
   const initial = agent.snapshot().components[0]
-  assert.deepEqual(initial.actions.slice().sort(), ["pattern", "swing", "tempo", "transport"])
+  assert.deepEqual(initial.actions.slice().sort(), ["accent", "pattern", "swing", "tempo", "transport"])
   assert.match(initial.state.commands.join("\n"), /pattern \[track, \.\.\.steps\]/)
   assert.match(app.screen().join("\n"), /Add a hat on step 16/)
   assert.deepEqual(initial.state.kick, ["1", "5", "9", "13"])
@@ -157,4 +157,21 @@ test("terminal prompts preview shared edits before applying them", () => {
   app.press("enter")
   assert.equal(state().bpm, 124)
   assert.match(app.screen().join("\n"), /Expected a track/)
+})
+
+test("accents enable a pad and are removed when that pad is switched off", () => {
+  const app = createTestApp({ ...createSequencer(), columns: 80, rows: 24 })
+  const agent = createAgent(app)
+  const state = () => agent.snapshot().components[0].state
+  app.press("right")
+  app.press("x")
+  assert.deepEqual(state().kickAccents, ["2"])
+  assert.ok(state().kick.includes("2"))
+  app.press("enter")
+  assert.deepEqual(state().kickAccents, [])
+  assert.ok(!state().kick.includes("2"))
+  const accent = agent.act({ steps: [{ ref: "sequencer", action: "accent", args: ["hat", "16"] }] })
+  assert.equal(accent.ok, true)
+  assert.deepEqual(state().hatAccents, ["16"])
+  assert.ok(state().hat.includes("16"))
 })

@@ -10,7 +10,7 @@ const sequencer = createSequencer(!benchmark && mode !== "--silent")
 const agent = agentServer({
   name: "pocket-pattern",
   allow: (action) => action.ref === "sequencer" &&
-    ["pattern", "tempo", "swing", "transport"].includes(action.action),
+    ["pattern", "accent", "tempo", "swing", "transport"].includes(action.action),
 })
 const elapsed: number[] = []
 const drawTimes: number[] = []

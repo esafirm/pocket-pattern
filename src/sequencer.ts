@@ -2,7 +2,7 @@ import { center, definePrimitive, Dialog, drawBox, Input, Listbox, paint, setCel
 import { editBeat, previewPrompt } from "./edits.ts"
 import { createSynth } from "./synth.ts"
 
-import { readPattern, savePattern, soundNames, steps, tracks, type Pattern } from "./pattern.ts"
+import { emptyGrid, readPattern, savePattern, soundNames, steps, tracks, type Pattern } from "./pattern.ts"
 const colors = ["#FF887F", "#FFC873", "#70DFC9", "#BAAAFF"] as const
 const ink = "#F6F0FC"
 const mutedInk = "#B4ADC7"
@@ -24,6 +24,7 @@ const presets = [
 ]
 const commands = [
   "pattern [track, ...steps]: replace a track using step numbers 1–16. Pass only the track to clear it.",
+  "accent [track, ...steps]: set accented hits, enabling the listed pads.",
   "tempo [bpm]: set 40–240 BPM.",
   "swing [percent]: set 50–75% swing.",
   "transport [play | pause]: start or pause playback.",
@@ -97,6 +98,7 @@ function drawScope(frame: Frame, right: number, top: number, rows: number, sampl
 export function createSequencer(sound = false) {
   const synth = createSynth()
   let grid: boolean[][] = []
+  let accents = emptyGrid()
   const muted = [false, false, false, false]
   const sounds = [0, 0, 0, 0]
   let pickingSound = false
@@ -130,13 +132,14 @@ export function createSequencer(sound = false) {
     bpm = selected.bpm
     swing = selected.swing
     grid = selected.rows.map((row) => Array.from({ length: steps }, (_, i) => row.includes(i + 1)))
+    accents = emptyGrid()
     muted.fill(false)
     sounds.fill(0)
   }
   load(0)
 
   function currentPattern(): Pattern {
-    return { name: patternName, bpm, swing, grid: grid.map((row) => row.slice()), muted: muted.slice(), sounds: sounds.slice() }
+    return { name: patternName, bpm, swing, grid: grid.map((row) => row.slice()), accents: accents.map((row) => row.slice()), muted: muted.slice(), sounds: sounds.slice() }
   }
 
   function restorePattern(pattern: Pattern) {
@@ -145,6 +148,7 @@ export function createSequencer(sound = false) {
     bpm = pattern.bpm
     swing = pattern.swing
     grid = pattern.grid.map((row) => row.slice())
+    accents = pattern.accents.map((row) => row.slice())
     for (let row = 0; row < tracks.length; row++) {
       muted[row] = pattern.muted[row]
       sounds[row] = pattern.sounds[row]
@@ -163,6 +167,13 @@ export function createSequencer(sound = false) {
     if (undo.length > 64) undo.shift()
     redo.length = 0
     if (agent) agentEditing = true
+  }
+
+  function togglePad() {
+    editPattern(() => {
+      grid[track][column] = !grid[track][column]
+      if (!grid[track][column]) accents[track][column] = false
+    })
   }
 
   function moveHistory(from: Pattern[], to: Pattern[], label: string) {
@@ -225,7 +236,7 @@ export function createSequencer(sound = false) {
     const share = playhead % 2 === 0 ? swing : 100 - swing
     scopeStart = due
     stepMs = 30000 / bpm * share / 100
-    scope = synth.mix(grid.map((row) => row[playhead]), muted, stepMs, sounds)
+    scope = synth.mix(grid.map((row) => row[playhead]), muted, stepMs, sounds, accents.map((row) => row[playhead]))
     due += stepMs
   }
 
@@ -283,7 +294,7 @@ export function createSequencer(sound = false) {
           const selected = row === track && i === column
           const current = i === playhead
           const bg = active ? (current ? ink : tint) : current ? "#46405E" : i % 4 === 0 ? "#322D45" : "#242135"
-          const glyph = selected ? "◆" : grid[row][i] && muted[row] ? "×" : " "
+          const glyph = accents[row][i] ? (selected ? "✦" : "+") : selected ? "◆" : grid[row][i] && muted[row] ? "×" : " "
           text(frame, x, y, glyph.padEnd(padWidth - 1), {
             fg: active ? "#171425" : selected ? ink : mutedInk, bg,
           })
@@ -302,7 +313,7 @@ export function createSequencer(sound = false) {
 
       const footer = agentTop + (expanded ? 4 : 3)
       const soundState = !playing && soundEnabled ? "Sound armed" : synth.status()
-      text(frame, 2, footer, "Space play  Enter pad  M mute  Q quit", { fg: mutedInk })
+      text(frame, 2, footer, "Space play  Enter pad  X accent  Q quit", { fg: mutedInk })
       if (right >= 39 + soundState.length) drawRight(footer, soundState, mutedInk)
       if (expanded) text(frame, 2, footer + 1, "S save  L load  U undo  R redo  I sounds  A audio", { fg: mutedInk })
       if (pickingSound) {
@@ -380,7 +391,7 @@ export function createSequencer(sound = false) {
     else if (key.name === "right") column = (column + 1) % steps
     else if (key.name === "up") track = (track + tracks.length - 1) % tracks.length
     else if (key.name === "down") track = (track + 1) % tracks.length
-    else if (key.name === "enter") editPattern(() => { grid[track][column] = !grid[track][column] })
+    else if (key.name === "enter") togglePad()
     else if (key.name === "mouse" && key.mouse?.action === "press" && key.mouse.button === "left") {
       if (frame.rect.rows < minRows || frame.rect.columns < minColumns) return false
       const { voiceRow, trackTop, padWidth, groupGap } = panelLayout(frame)
@@ -404,7 +415,7 @@ export function createSequencer(sound = false) {
         if (within >= 4 * padWidth || clicked >= steps) return false
         track = row
         column = clicked
-        editPattern(() => { grid[track][column] = !grid[track][column] })
+        togglePad()
       }
     } else if (key.name !== "char") return false
     else if (voiceKeys.includes(key.text)) {
@@ -419,6 +430,10 @@ export function createSequencer(sound = false) {
       moveHistory(redo, undo, "Redo")
       return true
     }
+    else if (key.base === "x") editPattern(() => {
+      accents[track][column] = !accents[track][column]
+      grid[track][column] = true
+    })
     else if (key.text === "/") openInputDialog("Prompt")
     else if (key.base === "i") {
       pickingSound = true
@@ -448,6 +463,7 @@ export function createSequencer(sound = false) {
       commands,
     }
     for (let row = 0; row < tracks.length; row++) {
+      state[tracks[row] + "Accents"] = accents[row].flatMap((on, i) => on ? [String(i + 1)] : [])
       state[tracks[row]] = grid[row].flatMap((on, i) => on ? [String(i + 1)] : [])
     }
     function apply(action: string, args: readonly string[]) {
@@ -467,6 +483,7 @@ export function createSequencer(sound = false) {
       items: tracks.map((name) => ({ value: name, label: name })),
       actions: {
         pattern: (args: readonly string[]) => apply("pattern", args),
+        accent: (args: readonly string[]) => apply("accent", args),
         tempo: (args: readonly string[]) => apply("tempo", args),
         swing: (args: readonly string[]) => apply("swing", args),
         transport: (args: readonly string[]) => {

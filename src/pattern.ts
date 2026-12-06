@@ -14,8 +14,13 @@ export interface Pattern {
   bpm: number
   swing: number
   grid: boolean[][]
+  accents: boolean[][]
   muted: boolean[]
   sounds: number[]
+}
+
+export function emptyGrid() {
+  return tracks.map(() => Array.from({ length: steps }, () => false))
 }
 
 export function readPattern(path: string): Pattern {
@@ -35,7 +40,13 @@ export function readPattern(path: string): Pattern {
       !sounds.every((sound, row) => Number.isInteger(sound) && sound >= 0 && sound < soundNames[row].length)) {
     throw new Error("Invalid instrument sounds.")
   }
-  return { sounds, name: value.name, bpm: value.bpm, swing: value.swing, grid: value.grid, muted: value.muted }
+  const accents = value.accents ?? emptyGrid()
+  if (!Array.isArray(accents) || accents.length !== tracks.length ||
+      !accents.every((row, track) => Array.isArray(row) && row.length === steps &&
+        row.every((on, step) => typeof on === "boolean" && (!on || value.grid![track][step])))) {
+    throw new Error("Invalid pattern accents.")
+  }
+  return { sounds, accents, name: value.name, bpm: value.bpm, swing: value.swing, grid: value.grid, muted: value.muted }
 }
 
 export function savePattern(path: string, pattern: Pattern) {

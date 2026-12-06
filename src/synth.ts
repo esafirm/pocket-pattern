@@ -54,6 +54,7 @@ export function createSynth() {
   const voices: Float32Array[] = [new Float32Array(0), new Float32Array(0), new Float32Array(0), new Float32Array(0)]
   let preview: ChildProcess | null = null
   const positions = [-1, -1, -1, -1]
+  const gains = [1, 1, 1, 1]
   let player: ChildProcess | null = null
   let status = "Sound off"
   let blocked = false
@@ -104,7 +105,7 @@ export function createSynth() {
     child.stdin?.end(pcm)
   }
 
-  function mix(hits: boolean[], muted: boolean[], ms: number, sounds: number[]) {
+  function mix(hits: boolean[], muted: boolean[], ms: number, sounds: number[], accents: boolean[]) {
     const frames = Math.round(ms * SAMPLE_RATE / 1000)
     const pcm = player && !blocked ? Buffer.allocUnsafe(frames * 2) : null
     const scope = new Float32Array(64)
@@ -113,6 +114,7 @@ export function createSynth() {
       else if (hits[track]) {
         voices[track] = soundSamples(track, sounds[track])
         positions[track] = 0
+        gains[track] = accents[track] ? 1.2 : 0.8
       }
     }
     for (let i = 0; i < frames; i++) {
@@ -121,7 +123,7 @@ export function createSynth() {
         const cursor = positions[track]
         if (cursor < 0) continue
         const voice = voices[track]
-        value += voice[cursor]
+        value += voice[cursor] * gains[track]
         positions[track] = cursor + 1 < voice.length ? cursor + 1 : -1
       }
       if (pcm) pcm.writeInt16LE(Math.round(Math.max(-1, Math.min(1, value)) * 32767), i * 2)
