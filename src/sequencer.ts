@@ -110,6 +110,9 @@ export function createSequencer(sound = false) {
   let fileDialog = ""
   let filePath = ""
   let fileError = ""
+  const undo: Pattern[] = []
+  const redo: Pattern[] = []
+  let agentEditing = false
   let track = 0
   let column = 0
   let playing = false
@@ -138,10 +141,36 @@ export function createSequencer(sound = false) {
 
   function restorePattern(pattern: Pattern) {
     patternName = pattern.name
+    preset = presets.findIndex((entry) => entry.name === patternName)
     bpm = pattern.bpm
     swing = pattern.swing
     grid = pattern.grid.map((row) => row.slice())
     for (let row = 0; row < tracks.length; row++) muted[row] = pattern.muted[row]
+  }
+
+  function editPattern(change: () => void, agent = false) {
+    if (agent && agentEditing) {
+      change()
+      return
+    }
+    const before = currentPattern()
+    change()
+    if (JSON.stringify(before) === JSON.stringify(currentPattern())) return
+    undo.push(before)
+    if (undo.length > 64) undo.shift()
+    redo.length = 0
+    if (agent) agentEditing = true
+  }
+
+  function moveHistory(from: Pattern[], to: Pattern[], label: string) {
+    const entry = from.pop()
+    if (!entry) {
+      lastEdit = "Nothing to " + label.toLowerCase()
+      return
+    }
+    to.push(currentPattern())
+    restorePattern(entry)
+    lastEdit = label + " applied"
   }
 
   function openFileDialog(title: string) {
@@ -158,7 +187,10 @@ export function createSequencer(sound = false) {
     }
     try {
       if (fileDialog === "Save pattern") savePattern(path, currentPattern())
-      else restorePattern(readPattern(path))
+      else {
+        const pattern = readPattern(path)
+        editPattern(() => restorePattern(pattern))
+      }
       lastEdit = (fileDialog === "Save pattern" ? "Saved " : "Loaded ") + path
       fileDialog = ""
     } catch (error) {
@@ -261,7 +293,7 @@ export function createSequencer(sound = false) {
       const soundState = !playing && soundEnabled ? "Sound armed" : synth.status()
       text(frame, 2, footer, "Space play  Enter pad  M mute  Q quit", { fg: mutedInk })
       if (right >= 39 + soundState.length) drawRight(footer, soundState, mutedInk)
-      if (expanded) text(frame, 2, footer + 1, "S save  L load  P preset  +/- BPM  [/] swing  A audio", { fg: mutedInk })
+      if (expanded) text(frame, 2, footer + 1, "S save  L load  U undo  R redo  P preset  A audio", { fg: mutedInk })
       if (fileDialog) {
         const rect = center(frame.rect, Math.min(64, columns - 4), 6)
         Dialog.Root(frame, {
@@ -287,7 +319,7 @@ export function createSequencer(sound = false) {
     else if (key.name === "right") column = (column + 1) % steps
     else if (key.name === "up") track = (track + tracks.length - 1) % tracks.length
     else if (key.name === "down") track = (track + 1) % tracks.length
-    else if (key.name === "enter") grid[track][column] = !grid[track][column]
+    else if (key.name === "enter") editPattern(() => { grid[track][column] = !grid[track][column] })
     else if (key.name === "mouse" && key.mouse?.action === "press" && key.mouse.button === "left") {
       if (frame.rect.rows < minRows || frame.rect.columns < minColumns) return false
       const { voiceRow, trackTop, padWidth, groupGap } = panelLayout(frame)
@@ -303,7 +335,7 @@ export function createSequencer(sound = false) {
       const offset = key.mouse.x - padStart
       if (offset < 0) {
         if (key.mouse.x < 3 || key.mouse.x > 8) return false
-        muted[row] = !muted[row]
+        editPattern(() => { muted[row] = !muted[row] })
       } else {
         const groupWidth = 4 * padWidth + groupGap
         const within = offset % groupWidth
@@ -311,21 +343,28 @@ export function createSequencer(sound = false) {
         if (within >= 4 * padWidth || clicked >= steps) return false
         track = row
         column = clicked
-        grid[track][column] = !grid[track][column]
+        editPattern(() => { grid[track][column] = !grid[track][column] })
       }
     } else if (key.name !== "char") return false
     else if (voiceKeys.includes(key.text)) {
       track = voiceKeys.indexOf(key.text)
       return true
     } else if (key.base === "space") play(!playing)
-    else if (key.base === "m") muted[track] = !muted[track]
+    else if (key.base === "m") editPattern(() => { muted[track] = !muted[track] })
+    else if (key.base === "u") {
+      moveHistory(undo, redo, "Undo")
+      return true
+    } else if (key.base === "r") {
+      moveHistory(redo, undo, "Redo")
+      return true
+    }
     else if (key.base === "s") openFileDialog("Save pattern")
     else if (key.base === "l") openFileDialog("Load pattern")
-    else if (key.base === "p") load((preset + 1) % presets.length)
-    else if (key.text === "+" || key.text === "=") bpm = Math.min(240, bpm + 1)
-    else if (key.text === "-") bpm = Math.max(40, bpm - 1)
-    else if (key.text === "[") swing = Math.max(50, swing - 1)
-    else if (key.text === "]") swing = Math.min(75, swing + 1)
+    else if (key.base === "p") editPattern(() => load((preset + 1) % presets.length))
+    else if (key.text === "+" || key.text === "=") editPattern(() => { bpm = Math.min(240, bpm + 1) })
+    else if (key.text === "-") editPattern(() => { bpm = Math.max(40, bpm - 1) })
+    else if (key.text === "[") editPattern(() => { swing = Math.max(50, swing - 1) })
+    else if (key.text === "]") editPattern(() => { swing = Math.min(75, swing + 1) })
     else if (key.base === "a") {
       soundEnabled = !soundEnabled
       if (playing && soundEnabled) synth.start()
@@ -353,7 +392,7 @@ export function createSequencer(sound = false) {
           const row = tracks.indexOf(args[0])
           const indexes = args.slice(1).map((arg) => parseInteger(arg, 1, steps))
           if (row < 0 || indexes.includes(-1)) return "Expected a track followed by step numbers (1–16)."
-          grid[row] = grid[row].map((_, i) => indexes.includes(i + 1))
+          editPattern(() => { grid[row] = grid[row].map((_, i) => indexes.includes(i + 1)) }, true)
           lastEdit = `MCP / ${args[0]} → ${indexes.join(", ") || "cleared"}`
           frame.redraw()
           return ""
@@ -361,7 +400,7 @@ export function createSequencer(sound = false) {
         tempo: (args: readonly string[]) => {
           const value = parseInteger(args[0] ?? "", 40, 240)
           if (args.length !== 1 || value < 0) return "Expected a tempo from 40 to 240 BPM."
-          bpm = value
+          editPattern(() => { bpm = value }, true)
           lastEdit = `MCP / tempo → ${bpm} BPM`
           frame.redraw()
           return ""
@@ -369,7 +408,7 @@ export function createSequencer(sound = false) {
         swing: (args: readonly string[]) => {
           const value = parseInteger(args[0] ?? "", 50, 75)
           if (args.length !== 1 || value < 0) return "Expected a swing percentage from 50 to 75."
-          swing = value
+          editPattern(() => { swing = value }, true)
           lastEdit = `MCP / swing → ${swing}%`
           frame.redraw()
           return ""
@@ -386,7 +425,7 @@ export function createSequencer(sound = false) {
   }
 
   const session = { describe }
-  return { view, keys, play, stop: synth.stop }
+  return { view, keys, play, stop: synth.stop, finishAgentEdit: () => { agentEditing = false } }
 }
 
 interface SequencerProps extends RootProps {

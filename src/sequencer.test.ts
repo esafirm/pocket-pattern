@@ -87,3 +87,31 @@ test("saving and loading restores the pattern through the terminal dialog", () =
   app.press("enter")
   assert.match(app.screen().join("\n"), /EEXIST/)
 })
+
+test("undo groups an MCP request and redo restores its applied edits", () => {
+  const sequencer = createSequencer()
+  const app = createTestApp({ ...sequencer, columns: 80, rows: 24 })
+  const agent = createAgent({ ...app, screen: () => { sequencer.finishAgentEdit(); return app.screen() } })
+  const state = () => agent.snapshot().components[0].state
+  app.press("enter")
+  const result = agent.act({ steps: [
+    { ref: "sequencer", action: "tempo", args: ["128"] },
+    { ref: "sequencer", action: "pattern", args: ["hat", "16"] },
+  ] })
+  assert.equal(result.ok, true)
+  assert.equal(agent.act({ steps: [{ ref: "sequencer", action: "swing", args: ["60"] }] }).ok, true)
+  app.press("u")
+  assert.equal(state().swing, 54)
+  assert.equal(state().bpm, 128)
+  app.press("u")
+  assert.equal(state().bpm, 124)
+  assert.deepEqual(state().hat, ["3", "7", "11", "15"])
+  assert.deepEqual(state().kick, ["5", "9", "13"])
+  app.press("r")
+  assert.equal(state().bpm, 128)
+  assert.deepEqual(state().hat, ["16"])
+  app.press("u")
+  app.press("enter")
+  app.press("r")
+  assert.equal(state().bpm, 124)
+})

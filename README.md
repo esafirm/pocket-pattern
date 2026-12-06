@@ -26,6 +26,8 @@ Press **Space** to play or pause. Pick a voice with **1–4**, **↑/↓**, or t
 
 Use **S** to save a new JSON pattern file and **L** to load one. Enter a file path in the dialog. The file stores the grid, tempo, swing, and track mutes. Choose an unused path when saving.
 
+Press **U** to undo and **R** to redo pattern changes. One MCP request is one undo step, including any edits applied before a later action fails.
+
 ## Prompt the drum machine
 
 Build and start Pocket Pattern in one terminal. Leave it running while you prompt it.
