@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { mkdtempSync } from "node:fs"
+import { mkdtempSync, readFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createTestApp } from "tui"
@@ -204,4 +204,22 @@ test("queued patterns play for one bar each before the last one loops", () => {
   for (let i = 0; i < 150; i++) app.advance(16)
   assert.equal(state().preset, "Night drive")
   assert.deepEqual(state().queuedPatterns, [])
+})
+
+test("WAV export renders one swung bar as 48 kHz mono PCM", () => {
+  const path = join(mkdtempSync(join(tmpdir(), "pocket-pattern-wav-")), "loop.wav")
+  const app = createTestApp({ ...createSequencer(), columns: 80, rows: 24 })
+  app.press("w")
+  app.type(path)
+  app.press("enter")
+  assert.match(app.screen().join("\n"), /Exported loop.wav/)
+  const wav = readFileSync(path)
+  assert.equal(wav.toString("ascii", 0, 4), "RIFF")
+  assert.equal(wav.toString("ascii", 8, 12), "WAVE")
+  assert.equal(wav.readUInt16LE(22), 1)
+  assert.equal(wav.readUInt32LE(24), 48000)
+  assert.equal(wav.readUInt16LE(34), 16)
+  assert.equal(wav.readUInt32LE(40), Math.round(240 / 124 * 48000) * 2)
+  assert.equal(wav.length, wav.readUInt32LE(40) + 44)
+  assert.ok(wav.subarray(44).some((byte) => byte !== 0))
 })

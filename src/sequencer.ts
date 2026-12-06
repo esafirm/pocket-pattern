@@ -2,8 +2,9 @@ import { basename } from "node:path"
 import { center, definePrimitive, Dialog, drawBox, Input, Listbox, paint, setCell, text, type Color, type Frame, type Key, type RootFunction, type RootProps } from "tui"
 import { editBeat, previewPrompt } from "./edits.ts"
 import { createSynth } from "./synth.ts"
+import { exportWav } from "./wav.ts"
 
-import { emptyGrid, readPattern, savePattern, soundNames, steps, tracks, type Pattern } from "./pattern.ts"
+import { emptyGrid, readPattern, savePattern, soundNames, stepDuration, steps, tracks, type Pattern } from "./pattern.ts"
 const colors = ["#FF887F", "#FFC873", "#70DFC9", "#BAAAFF"] as const
 const ink = "#F6F0FC"
 const mutedInk = "#B4ADC7"
@@ -210,6 +211,12 @@ export function createSequencer(sound = false) {
         inputDialog = ""
         return
       }
+      if (inputDialog === "Export WAV") {
+        exportWav(path, currentPattern())
+        lastEdit = "Exported " + basename(path)
+        inputDialog = ""
+        return
+      }
       if (inputDialog === "Queue pattern") {
         if (queue.length >= 16) throw new Error("The queue holds up to 16 patterns.")
         const pattern = readPattern(path)
@@ -251,9 +258,8 @@ export function createSequencer(sound = false) {
       }
     }
     playhead = (playhead + 1) % steps
-    const share = playhead % 2 === 0 ? swing : 100 - swing
     scopeStart = due
-    stepMs = 30000 / bpm * share / 100
+    stepMs = stepDuration(bpm, swing, playhead)
     scope = synth.mix(grid.map((row) => row[playhead]), muted, stepMs, sounds, accents.map((row) => row[playhead]))
     due += stepMs
   }
@@ -334,7 +340,7 @@ export function createSequencer(sound = false) {
       const soundState = !playing && soundEnabled ? "Sound armed" : synth.status()
       text(frame, 2, footer, "Space play  Enter pad  X accent  Q quit", { fg: mutedInk })
       if (right >= 39 + soundState.length) drawRight(footer, soundState, mutedInk)
-      if (expanded) text(frame, 2, footer + 1, "S save  L load  C queue  U/R undo/redo  I sounds  A audio", { fg: mutedInk })
+      if (expanded) text(frame, 2, footer + 1, "S save  L load  C queue  U/R undo/redo  I sounds  W WAV", { fg: mutedInk })
       if (pickingSound) {
         const rect = center(frame.rect, Math.min(44, columns - 4), 6)
         Dialog.Root(frame, {
@@ -392,7 +398,7 @@ export function createSequencer(sound = false) {
           onOpenChange: (open) => { if (!open) inputDialog = "" },
         }, (root) => Dialog.Content(root, rect, () => {
           Input.Root(frame, {
-            id: "edit-input-field", value: inputValue, placeholder: inputDialog === "Prompt" ? "Add a hat on step 16" : "pattern.json", agent: "hidden",
+            id: "edit-input-field", value: inputValue, placeholder: inputDialog === "Prompt" ? "Add a hat on step 16" : inputDialog === "Export WAV" ? "loop.wav" : "pattern.json", agent: "hidden",
             onValueChange: (value) => { inputValue = value; inputError = "" },
             onSubmit: submitInput,
           }, (input) => Input.Field(input, { x: rect.x + 2, y: rect.y + 2, columns: rect.columns - 4, rows: 1 }))
@@ -457,7 +463,8 @@ export function createSequencer(sound = false) {
     else if (key.base === "i") {
       pickingSound = true
       if (soundEnabled) synth.audition(track, sounds[track])
-    } else if (key.base === "s") openInputDialog("Save pattern")
+    } else if (key.base === "w") openInputDialog("Export WAV")
+    else if (key.base === "s") openInputDialog("Save pattern")
     else if (key.base === "l") openInputDialog("Load pattern")
     else if (key.base === "c") {
       if (key.shift || key.text === "C") {

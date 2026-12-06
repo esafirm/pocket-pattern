@@ -50,11 +50,44 @@ function audioPlayer() {
   ], { stdio: ["pipe", "ignore", "ignore"] })
 }
 
-export function createSynth() {
+export function createMixer() {
   const voices: Float32Array[] = [new Float32Array(0), new Float32Array(0), new Float32Array(0), new Float32Array(0)]
-  let preview: ChildProcess | null = null
   const positions = [-1, -1, -1, -1]
   const gains = [1, 1, 1, 1]
+
+  function mix(hits: boolean[], muted: boolean[], frames: number, sounds: number[], accents: boolean[], pcm: Buffer | null, byteOffset = 0) {
+    const scope = new Float32Array(64)
+    for (let track = 0; track < hits.length; track++) {
+      if (muted[track]) positions[track] = -1
+      else if (hits[track]) {
+        voices[track] = soundSamples(track, sounds[track])
+        positions[track] = 0
+        gains[track] = accents[track] ? 1.2 : 0.8
+      }
+    }
+    for (let i = 0; i < frames; i++) {
+      let value = 0
+      for (let track = 0; track < voices.length; track++) {
+        const cursor = positions[track]
+        if (cursor < 0) continue
+        const voice = voices[track]
+        value += voice[cursor] * gains[track]
+        positions[track] = cursor + 1 < voice.length ? cursor + 1 : -1
+      }
+      if (pcm) pcm.writeInt16LE(Math.round(Math.max(-1, Math.min(1, value)) * 32767), byteOffset + i * 2)
+      const bucket = Math.floor(i * scope.length / frames)
+      if (Math.abs(value) > Math.abs(scope[bucket])) scope[bucket] = value
+    }
+    return scope
+  }
+
+
+  return { mix, reset: () => { positions.fill(-1) } }
+}
+
+export function createSynth() {
+  const mixer = createMixer()
+  let preview: ChildProcess | null = null
   let player: ChildProcess | null = null
   let status = "Sound off"
   let blocked = false
@@ -66,7 +99,7 @@ export function createSynth() {
     player = null
     blocked = false
     status = "Sound off"
-    positions.fill(-1)
+    mixer.reset()
   }
 
   function start() {
@@ -108,28 +141,7 @@ export function createSynth() {
   function mix(hits: boolean[], muted: boolean[], ms: number, sounds: number[], accents: boolean[]) {
     const frames = Math.round(ms * SAMPLE_RATE / 1000)
     const pcm = player && !blocked ? Buffer.allocUnsafe(frames * 2) : null
-    const scope = new Float32Array(64)
-    for (let track = 0; track < hits.length; track++) {
-      if (muted[track]) positions[track] = -1
-      else if (hits[track]) {
-        voices[track] = soundSamples(track, sounds[track])
-        positions[track] = 0
-        gains[track] = accents[track] ? 1.2 : 0.8
-      }
-    }
-    for (let i = 0; i < frames; i++) {
-      let value = 0
-      for (let track = 0; track < voices.length; track++) {
-        const cursor = positions[track]
-        if (cursor < 0) continue
-        const voice = voices[track]
-        value += voice[cursor] * gains[track]
-        positions[track] = cursor + 1 < voice.length ? cursor + 1 : -1
-      }
-      if (pcm) pcm.writeInt16LE(Math.round(Math.max(-1, Math.min(1, value)) * 32767), i * 2)
-      const bucket = Math.floor(i * scope.length / frames)
-      if (Math.abs(value) > Math.abs(scope[bucket])) scope[bucket] = value
-    }
+    const scope = mixer.mix(hits, muted, frames, sounds, accents, pcm)
     if (pcm && player?.stdin) blocked = !player.stdin.write(pcm)
     return scope
   }

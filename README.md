@@ -34,6 +34,8 @@ Press **X** to toggle an accent on the current pad. Accents play louder, appear 
 
 Press **C** to queue a saved pattern for the next bar, and repeat to chain more. Each queued pattern plays for one bar and the last pattern loops. **Shift+C** clears the waiting patterns.
 
+Press **W** to export the current pattern as a one-bar 48 kHz mono WAV. The export includes the current tempo, swing, sound choices, accents, and mutes. Choose an unused output path.
+
 ## Prompt the drum machine
 
 Press **/** in Pocket Pattern to enter a local prompt. Try `Add a hat on step 16; 128 BPM; 57% swing` or `Make a house beat at 128 BPM; play`. Enter previews the edits, Enter again applies them, and Esc cancels. Local prompts support house beats, track steps, tempo, swing, and transport without an AI service. Use an MCP client for open-ended requests.
@@ -109,9 +111,9 @@ Measured on an Apple M1 Pro (macOS arm64) with Node.js 26.13.0.
 
 | Runtime | First frame p50 | First frame p95 | Playback | View time p95 |
 | --- | ---: | ---: | ---: | ---: |
-| Node.js | 181.4 ms | 185.4 ms | 60.0 fps | 1.06 ms |
-| Native | 28.0 ms | 31.5 ms | 60.0 fps | 0.84 ms |
+| Node.js | 183.9 ms | 194.7 ms | 60.0 fps | 1.02 ms |
+| Native | 25.8 ms | 28.3 ms | 60.0 fps | 0.81 ms |
 
-The stripped executable is **2,392,048 bytes (2.39 MB)** and starts **6.5× faster** at the median in this harness. The reference post reports a 2.2 MB executable for its demo.
+The stripped executable is **2,698,688 bytes (2.70 MB)** and starts **7.1× faster** at the median in this harness. The reference post reports a 2.2 MB executable for its demo.
 
 Pocket Pattern was inspired by [the TR-808 terminal demo](https://x.com/RaillyHugo/status/2129426169153908783). See [third-party notices](THIRD_PARTY_NOTICES.md) for dependencies.

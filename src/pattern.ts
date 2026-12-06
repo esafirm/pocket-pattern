@@ -19,6 +19,11 @@ export interface Pattern {
   sounds: number[]
 }
 
+export function stepDuration(bpm: number, swing: number, step: number) {
+  const share = step % 2 === 0 ? swing : 100 - swing
+  return 30000 / bpm * share / 100
+}
+
 export function emptyGrid() {
   return tracks.map(() => Array.from({ length: steps }, () => false))
 }
