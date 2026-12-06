@@ -1,0 +1,36 @@
+import assert from "node:assert/strict"
+import test from "node:test"
+import { createTestApp } from "tui"
+import { createAgent } from "tui/agent"
+import { createSequencer } from "./sequencer.ts"
+
+test("keyboard, mouse, and MCP edit the same live pattern", () => {
+  const app = createTestApp({ ...createSequencer(), columns: 80, rows: 24, mouse: true })
+  const agent = createAgent(app)
+  const state = () => agent.snapshot().components[0].state
+  const act = (action: string, args: string[]) => agent.act({
+    steps: [{ ref: "sequencer", action, args }],
+  })
+
+  assert.deepEqual(state().kick, ["1", "5", "9", "13"])
+  app.press("enter")
+  assert.deepEqual(state().kick, ["5", "9", "13"])
+  app.click(10, 10)
+  assert.deepEqual(state().kick, ["1", "5", "9", "13"])
+  assert.equal(act("pattern", ["hat", "2", "6"]).ok, true)
+  assert.deepEqual(state().hat, ["2", "6"])
+  assert.match(app.screen().join("\n"), /MCP \/ hat/)
+  assert.equal(act("pattern", ["hat", "17"]).ok, false)
+  assert.deepEqual(state().hat, ["2", "6"])
+  assert.equal(act("tempo", ["132"]).ok, true)
+  assert.equal(state().bpm, 132)
+  assert.equal(act("swing", ["60"]).ok, true)
+  assert.equal(state().swing, 60)
+  assert.equal(act("transport", ["play"]).ok, true)
+  app.advance(200)
+  assert.ok(Number(state().step) >= 1)
+  app.press("space")
+  assert.equal(state().playing, false)
+  app.resize(20, 10)
+  assert.equal(state().bpm, 132)
+})

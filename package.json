@@ -1,0 +1,22 @@
+{
+  "name": "pocket-pattern",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node src/app.ts",
+    "build": "mkdir -p dist && scriptc build src/app.ts --strip -o dist/pocket-pattern",
+    "test": "node --test",
+    "bench": "node bench.mjs"
+  },
+  "dependencies": {
+    "tui": "0.2.1"
+  },
+  "devDependencies": {
+    "scriptc": "0.5.0"
+  }
+}
