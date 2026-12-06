@@ -12,7 +12,11 @@ test("keyboard, mouse, and MCP edit the same live pattern", () => {
     steps: [{ ref: "sequencer", action, args }],
   })
 
-  assert.deepEqual(state().kick, ["1", "5", "9", "13"])
+  const initial = agent.snapshot().components[0]
+  assert.deepEqual(initial.actions.slice().sort(), ["pattern", "swing", "tempo", "transport"])
+  assert.match(initial.state.commands.join("\n"), /pattern \[track, \.\.\.steps\]/)
+  assert.match(app.screen().join("\n"), /Prompt from a connected client/)
+  assert.deepEqual(initial.state.kick, ["1", "5", "9", "13"])
   app.press("enter")
   assert.deepEqual(state().kick, ["5", "9", "13"])
   app.click(10, 10)

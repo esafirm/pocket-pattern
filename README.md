@@ -24,9 +24,36 @@ npm run build
 
 Press **Space** to play or pause. Use the arrow keys and **Enter** to edit a step, or click a pad. **M** or a click on the track name toggles mute. **P** cycles presets, **+/-** sets tempo, **[/]** sets swing, **A** toggles audio, and **Q** quits.
 
-## MCP
+## Prompt the drum machine
 
-Start Pocket Pattern first. Configure your MCP client to launch the same binary with `mcp` as its argument. Use the absolute path to the executable.
+Build and start Pocket Pattern in one terminal. Leave it running while you prompt it.
+
+```sh
+npm ci
+npm run build
+./dist/pocket-pattern
+```
+
+In another terminal, from the project directory, register the MCP server with Codex and start a session.
+
+```sh
+codex mcp add pocket-pattern -- "$PWD/dist/pocket-pattern" mcp
+codex
+```
+
+Paste a prompt into Codex. The MCP client interprets the request and edits the live sequencer.
+
+> Use Pocket Pattern to make a house beat at 128 BPM with 57% swing. Put the kick on 1, 5, 9, and 13, clap on 5 and 13, and hats on 3, 7, 11, 15, and 16. Keep the bass pattern and start playback.
+
+> Read the current Pocket Pattern beat. Add a hat on step 16 and leave everything else as it is.
+
+> Pause Pocket Pattern and tell me which steps are active on each track.
+
+Watch the grid, playhead, and latest MCP edit in the sequencer as the request runs.
+
+### Other MCP clients
+
+Configure a local stdio server with the absolute binary path and the `mcp` argument. For clients that use `mcpServers` JSON:
 
 ```json
 {
@@ -39,7 +66,9 @@ Start Pocket Pattern first. Configure your MCP client to launch the same binary 
 }
 ```
 
-The MCP server connects to the most recently started local instance for your user. Call `snapshot` to read the tempo, swing, playhead, mutes, and active steps. Pass one or more steps to `act`:
+### MCP tools
+
+The MCP server connects to the most recently started local instance for your user. Call `snapshot` to read the tempo, swing, playhead, mutes, active steps, and command syntax. Pass one or more steps to `act`:
 
 ```json
 {

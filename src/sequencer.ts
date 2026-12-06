@@ -13,6 +13,12 @@ const presets = [
   { name: "Empty tape", bpm: 120, swing: 50, rows: [[], [], [], []] },
 ]
 const steps = 16
+const commands = [
+  "pattern [track, ...steps]: replace a track using step numbers 1–16. Pass only the track to clear it.",
+  "tempo [bpm]: set 40–240 BPM.",
+  "swing [percent]: set 50–75% swing.",
+  "transport [play | pause]: start or pause playback.",
+]
 
 function parseInteger(value: string, min: number, max: number) {
   if (!/^\d+$/.test(value)) return -1
@@ -127,7 +133,7 @@ export function createSequencer(sound = false) {
         "Space play  Enter step  M mute  P preset  A audio  Q quit", { fg: mutedInk })
       const soundState = !playing && soundEnabled ? "Sound armed" : synth.status()
       text(frame, 2, 16, soundState, { fg: mutedInk })
-      if (lastEdit) text(frame, 2, 18, lastEdit, { fg: colors[2] })
+      text(frame, 2, 18, lastEdit || "MCP / Prompt from a connected client", { fg: colors[2] })
       if (frame.rect.rows > 17) {
         text(frame, 2, 17, "←↑↓→ move   +/− tempo   [/] swing", { fg: mutedInk })
       }
@@ -175,6 +181,7 @@ export function createSequencer(sound = false) {
     const state: Record<string, string | number | boolean | string[]> = {
       bpm, swing, playing, step: playhead + 1, preset: presets[preset].name,
       muted: tracks.filter((_, row) => muted[row]),
+      commands,
     }
     for (let row = 0; row < tracks.length; row++) {
       state[tracks[row]] = grid[row].flatMap((on, i) => on ? [String(i + 1)] : [])
