@@ -1,0 +1,31 @@
+import { readFileSync, statSync, writeFileSync } from "node:fs"
+
+export const tracks = ["kick", "clap", "hat", "bass"]
+export const steps = 16
+
+export interface Pattern {
+  name: string
+  bpm: number
+  swing: number
+  grid: boolean[][]
+  muted: boolean[]
+}
+
+export function readPattern(path: string): Pattern {
+  const file = statSync(path)
+  if (!file.isFile() || file.size > 65536) throw new Error("Expected a pattern file under 64 KB.")
+  const value = JSON.parse(readFileSync(path, "utf8")) as Partial<Pattern> & { version?: number } | null
+  if (!value || value.version !== 1 || typeof value.name !== "string" || !/^[ A-Za-z0-9_-]{1,32}$/.test(value.name) ||
+      typeof value.bpm !== "number" || !Number.isInteger(value.bpm) || value.bpm < 40 || value.bpm > 240 ||
+      typeof value.swing !== "number" || !Number.isInteger(value.swing) || value.swing < 50 || value.swing > 75 ||
+      !Array.isArray(value.grid) || value.grid.length !== tracks.length ||
+      !value.grid.every((row) => Array.isArray(row) && row.length === steps && row.every((hit) => typeof hit === "boolean")) ||
+      !Array.isArray(value.muted) || value.muted.length !== tracks.length || !value.muted.every((mute) => typeof mute === "boolean")) {
+    throw new Error("Invalid Pocket Pattern file.")
+  }
+  return { name: value.name, bpm: value.bpm, swing: value.swing, grid: value.grid, muted: value.muted }
+}
+
+export function savePattern(path: string, pattern: Pattern) {
+  writeFileSync(path, JSON.stringify({ version: 1, ...pattern }, null, 2) + "\n", { flag: "wx" })
+}

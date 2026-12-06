@@ -1,5 +1,8 @@
 import assert from "node:assert/strict"
 import test from "node:test"
+import { mkdtempSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { createTestApp } from "tui"
 import { createAgent } from "tui/agent"
 import { createSequencer } from "./sequencer.ts"
@@ -63,4 +66,24 @@ test("voice buttons and shortcuts select a track without changing the pattern", 
   assert.equal(app.cell(42, 1).text, "┐")
   assert.equal(app.cell(1, 14).text, "└")
   assert.equal(app.cell(42, 14).text, "┘")
+})
+
+test("saving and loading restores the pattern through the terminal dialog", () => {
+  const path = join(mkdtempSync(join(tmpdir(), "pocket-pattern-")), "beat.json")
+  const app = createTestApp({ ...createSequencer(), columns: 80, rows: 24, mouse: true })
+  const agent = createAgent(app)
+  app.press("s")
+  app.type(path)
+  app.press("enter")
+  assert.match(app.screen().join("\n"), /Saved /)
+  app.press("p")
+  app.press("l")
+  app.type(path)
+  app.press("enter")
+  assert.deepEqual(agent.snapshot().components[0].state.kick, ["1", "5", "9", "13"])
+  assert.match(app.screen().join("\n"), /Loaded /)
+  app.press("s")
+  app.type(path)
+  app.press("enter")
+  assert.match(app.screen().join("\n"), /EEXIST/)
 })

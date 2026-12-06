@@ -24,6 +24,8 @@ npm run build
 
 Press **Space** to play or pause. Pick a voice with **1–4**, **↑/↓**, or the Voice buttons. Use **←/→** and **Enter** to edit a step, or click a pad. **M** or a click on the track name toggles mute. **P** cycles presets, **+/-** sets tempo, **[/]** sets swing, **A** toggles audio, and **Q** quits.
 
+Use **S** to save a new JSON pattern file and **L** to load one. Enter a file path in the dialog. The file stores the grid, tempo, swing, and track mutes. Choose an unused path when saving.
+
 ## Prompt the drum machine
 
 Build and start Pocket Pattern in one terminal. Leave it running while you prompt it.

@@ -1,7 +1,7 @@
-import { definePrimitive, drawBox, paint, setCell, text, type Color, type Frame, type Key, type RootFunction, type RootProps } from "tui"
+import { center, definePrimitive, Dialog, drawBox, Input, paint, setCell, text, type Color, type Frame, type Key, type RootFunction, type RootProps } from "tui"
 import { createSynth } from "./synth.ts"
 
-const tracks = ["kick", "clap", "hat", "bass"]
+import { readPattern, savePattern, steps, tracks, type Pattern } from "./pattern.ts"
 const colors = ["#FF887F", "#FFC873", "#70DFC9", "#BAAAFF"] as const
 const ink = "#F6F0FC"
 const mutedInk = "#B4ADC7"
@@ -21,7 +21,6 @@ const presets = [
   { name: "Broken signal", bpm: 108, swing: 58, rows: [[1, 4, 11], [5, 13, 16], [1, 3, 7, 9, 12, 15], [1, 6, 10, 14]] },
   { name: "Empty tape", bpm: 120, swing: 50, rows: [[], [], [], []] },
 ]
-const steps = 16
 const commands = [
   "pattern [track, ...steps]: replace a track using step numbers 1–16. Pass only the track to clear it.",
   "tempo [bpm]: set 40–240 BPM.",
@@ -107,6 +106,10 @@ export function createSequencer(sound = false) {
   let bpm = 124
   let swing = 54
   let preset = 0
+  let patternName = ""
+  let fileDialog = ""
+  let filePath = ""
+  let fileError = ""
   let track = 0
   let column = 0
   let playing = false
@@ -121,12 +124,47 @@ export function createSequencer(sound = false) {
   function load(index: number) {
     preset = index
     const selected = presets[index]
+    patternName = selected.name
     bpm = selected.bpm
     swing = selected.swing
     grid = selected.rows.map((row) => Array.from({ length: steps }, (_, i) => row.includes(i + 1)))
     muted.fill(false)
   }
   load(0)
+
+  function currentPattern(): Pattern {
+    return { name: patternName, bpm, swing, grid: grid.map((row) => row.slice()), muted: muted.slice() }
+  }
+
+  function restorePattern(pattern: Pattern) {
+    patternName = pattern.name
+    bpm = pattern.bpm
+    swing = pattern.swing
+    grid = pattern.grid.map((row) => row.slice())
+    for (let row = 0; row < tracks.length; row++) muted[row] = pattern.muted[row]
+  }
+
+  function openFileDialog(title: string) {
+    fileDialog = title
+    filePath = ""
+    fileError = ""
+  }
+
+  function submitFile(value: string) {
+    const path = value.trim()
+    if (!path) {
+      fileError = "Enter a file path."
+      return
+    }
+    try {
+      if (fileDialog === "Save pattern") savePattern(path, currentPattern())
+      else restorePattern(readPattern(path))
+      lastEdit = (fileDialog === "Save pattern" ? "Saved " : "Loaded ") + path
+      fileDialog = ""
+    } catch (error) {
+      fileError = error instanceof Error ? error.message : String(error)
+    }
+  }
 
   function play(value: boolean) {
     if (playing === value) return
@@ -175,7 +213,7 @@ export function createSequencer(sound = false) {
       const progress = playing ? Math.min(1, (frame.time - scopeStart) / stepMs) : -1
       drawScope(frame, right, scopeTop + 1, scopeRows, scope, progress)
 
-      section(frame, right, gridTop, 7, "16 steps / " + presets[preset].name, rule)
+      section(frame, right, gridTop, 7, "16 steps / " + patternName, rule)
       text(frame, 3, voiceRow, "Voice", { fg: mutedInk, bg: panel })
       for (let row = 0; row < tracks.length; row++) {
         const selected = row === track
@@ -223,7 +261,23 @@ export function createSequencer(sound = false) {
       const soundState = !playing && soundEnabled ? "Sound armed" : synth.status()
       text(frame, 2, footer, "Space play  Enter pad  M mute  Q quit", { fg: mutedInk })
       if (right >= 39 + soundState.length) drawRight(footer, soundState, mutedInk)
-      if (expanded) text(frame, 2, footer + 1, "←↑↓→ move  +/- tempo  [/] swing  P preset  A audio", { fg: mutedInk })
+      if (expanded) text(frame, 2, footer + 1, "S save  L load  P preset  +/- BPM  [/] swing  A audio", { fg: mutedInk })
+      if (fileDialog) {
+        const rect = center(frame.rect, Math.min(64, columns - 4), 6)
+        Dialog.Root(frame, {
+          id: "pattern-file", open: true, title: fileDialog, agent: "hidden",
+          onOpenChange: (open) => { if (!open) fileDialog = "" },
+        }, (root) => Dialog.Content(root, rect, () => {
+          Input.Root(frame, {
+            id: "file-path", value: filePath, placeholder: "pattern.json", agent: "hidden",
+            onValueChange: (value) => { filePath = value; fileError = "" },
+            onSubmit: submitFile,
+          }, (input) => Input.Field(input, { x: rect.x + 2, y: rect.y + 2, columns: rect.columns - 4, rows: 1 }))
+          text(frame, rect.x + 2, rect.y + 4, fileError || "Enter confirm  Esc cancel", { fg: mutedInk }, {
+            x: rect.x + 2, y: rect.y + 4, columns: rect.columns - 4, rows: 1,
+          })
+        }))
+      }
     })
   }
 
@@ -265,6 +319,8 @@ export function createSequencer(sound = false) {
       return true
     } else if (key.base === "space") play(!playing)
     else if (key.base === "m") muted[track] = !muted[track]
+    else if (key.base === "s") openFileDialog("Save pattern")
+    else if (key.base === "l") openFileDialog("Load pattern")
     else if (key.base === "p") load((preset + 1) % presets.length)
     else if (key.text === "+" || key.text === "=") bpm = Math.min(240, bpm + 1)
     else if (key.text === "-") bpm = Math.max(40, bpm - 1)
