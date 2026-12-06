@@ -19,7 +19,7 @@ test("keyboard, mouse, and MCP edit the same live pattern", () => {
   assert.deepEqual(initial.state.kick, ["1", "5", "9", "13"])
   app.press("enter")
   assert.deepEqual(state().kick, ["5", "9", "13"])
-  const kick = app.find("kick")!
+  const kick = app.find("› kick")!
   app.click(10, kick.y)
   assert.deepEqual(state().kick, ["1", "5", "9", "13"])
   assert.equal(act("pattern", ["hat", "2", "6"]).ok, true)
@@ -37,10 +37,30 @@ test("keyboard, mouse, and MCP edit the same live pattern", () => {
   app.press("space")
   assert.equal(state().playing, false)
   app.resize(44, 16)
-  const hat = app.find("hat")!
+  const hat = app.find("  hat")!
   app.click(40, hat.y)
   assert.deepEqual(state().hat, ["2", "6", "16"])
   assert.match(app.screen().join("\n"), /Q quit/)
   app.resize(20, 10)
   assert.equal(state().bpm, 132)
+})
+
+test("voice buttons and shortcuts select a track without changing the pattern", () => {
+  const app = createTestApp({ ...createSequencer(), columns: 44, rows: 16, mouse: true })
+  const agent = createAgent(app)
+  const state = () => agent.snapshot().components[0].state
+
+  assert.equal(state().selectedVoice, "kick")
+  const clap = app.find("2 clap")!
+  app.click(clap.x, clap.y)
+  assert.equal(state().selectedVoice, "clap")
+  assert.deepEqual(state().clap, ["5", "13"])
+  app.press("4")
+  assert.equal(state().selectedVoice, "bass")
+  app.press("enter")
+  assert.deepEqual(state().bass, ["7", "10", "15"])
+  assert.equal(app.cell(1, 1).text, "┌")
+  assert.equal(app.cell(42, 1).text, "┐")
+  assert.equal(app.cell(1, 14).text, "└")
+  assert.equal(app.cell(42, 14).text, "┘")
 })

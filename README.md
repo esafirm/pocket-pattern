@@ -22,7 +22,7 @@ npm run build
 ./dist/pocket-pattern
 ```
 
-Press **Space** to play or pause. Use the arrow keys and **Enter** to edit a step, or click a pad. **M** or a click on the track name toggles mute. **P** cycles presets, **+/-** sets tempo, **[/]** sets swing, **A** toggles audio, and **Q** quits.
+Press **Space** to play or pause. Pick a voice with **1–4**, **↑/↓**, or the Voice buttons. Use **←/→** and **Enter** to edit a step, or click a pad. **M** or a click on the track name toggles mute. **P** cycles presets, **+/-** sets tempo, **[/]** sets swing, **A** toggles audio, and **Q** quits.
 
 ## Prompt the drum machine
 
@@ -97,9 +97,9 @@ Measured on an Apple M1 Pro (macOS arm64) with Node.js 26.13.0.
 
 | Runtime | First frame p50 | First frame p95 | Playback | View time p95 |
 | --- | ---: | ---: | ---: | ---: |
-| Node.js | 180.8 ms | 184.6 ms | 60.0 fps | 0.50 ms |
-| Native | 27.2 ms | 31.0 ms | 60.0 fps | 0.46 ms |
+| Node.js | 181.4 ms | 185.4 ms | 60.0 fps | 1.06 ms |
+| Native | 28.0 ms | 31.5 ms | 60.0 fps | 0.84 ms |
 
-The stripped executable is **2,392,048 bytes (2.39 MB)** and starts **6.6× faster** at the median in this harness. The reference post reports a 2.2 MB executable for its demo.
+The stripped executable is **2,392,048 bytes (2.39 MB)** and starts **6.5× faster** at the median in this harness. The reference post reports a 2.2 MB executable for its demo.
 
 Pocket Pattern was inspired by [the TR-808 terminal demo](https://x.com/RaillyHugo/status/2129426169153908783). See [third-party notices](THIRD_PARTY_NOTICES.md) for dependencies.

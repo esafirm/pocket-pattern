@@ -1,4 +1,4 @@
-import { definePrimitive, paint, setCell, text, type Color, type Frame, type Key, type RootFunction, type RootProps } from "tui"
+import { definePrimitive, drawBox, paint, setCell, text, type Color, type Frame, type Key, type RootFunction, type RootProps } from "tui"
 import { createSynth } from "./synth.ts"
 
 const tracks = ["kick", "clap", "hat", "bass"]
@@ -11,6 +11,9 @@ const scopeColor = "#BDAAFF"
 const agentColor = "#70DFC9"
 const left = 1
 const padStart = 10
+const voiceStart = 10
+const voiceStride = 8
+const voiceKeys = ["1", "2", "3", "4"]
 const minColumns = 44
 const minRows = 16
 const presets = [
@@ -31,24 +34,22 @@ function panelLayout(frame: Frame) {
   const right = Math.min(98, columns - 2)
   const expanded = rows >= 22
   const scopeTop = expanded ? 3 : 1
-  const scopeRows = Math.min(13, rows - (expanded ? 18 : 14))
+  const scopeRows = Math.min(13, rows - (expanded ? 19 : 15))
   const gridTop = scopeTop + scopeRows + 2
   const groupGap = right >= 47 ? 1 : 0
   const padWidth = Math.max(2, Math.min(5, Math.floor((right - padStart - 3 * groupGap) / steps)))
-  return { right, expanded, scopeTop, scopeRows, gridTop, trackTop: gridTop + 2, agentTop: gridTop + 7, padWidth, groupGap }
+  return { right, expanded, scopeTop, scopeRows, gridTop, voiceRow: gridTop + 1, trackTop: gridTop + 3, agentTop: gridTop + 8, padWidth, groupGap }
 }
 
 function section(frame: Frame, right: number, top: number, height: number, label: string, color: Color) {
-  paint(frame, { x: left, y: top, columns: right - left + 1, rows: height + 1 }, { bg: panel })
-  const line = "─".repeat(right - left - 1)
-  const edge = frame.styles.style({ fg: color, bg: panel })
-  text(frame, left, top, "╭" + line + "╮", edge)
-  text(frame, left, top + height, "╰" + line + "╯", edge)
-  text(frame, left + 2, top, " " + label + " ", { fg: color === rule ? ink : color, bg: panel, bold: true })
-  for (let y = top + 1; y < top + height; y++) {
-    text(frame, left, y, "│", edge)
-    text(frame, right, y, "│", edge)
-  }
+  const rect = { x: left, y: top, columns: right - left + 1, rows: height + 1 }
+  paint(frame, rect, { bg: panel })
+  drawBox(frame.cells, rect, {
+    border: "single",
+    style: frame.styles.style({ fg: color, bg: panel }),
+    title: label,
+    titleStyle: frame.styles.style({ fg: color === rule ? ink : color, bg: panel, bold: true }),
+  })
 }
 
 function drawScope(frame: Frame, right: number, top: number, rows: number, samples: Float32Array, progress: number) {
@@ -62,6 +63,7 @@ function drawScope(frame: Frame, right: number, top: number, rows: number, sampl
   const trace = frame.styles.style({ fg: "#D8BBFF", bg: "#67499E" })
   const liveTrace = frame.styles.style({ fg: "#FFF4FF", bg: "#A283E6" })
   const axisRow = Math.round(middle)
+  const compactLevels = "·▁▂▃▄▅▆▇█"
   const traceGlyph = "▀".charCodeAt(0)
   const glowGlyph = "▒".charCodeAt(0)
   const fillGlyph = "░".charCodeAt(0)
@@ -73,10 +75,17 @@ function drawScope(frame: Frame, right: number, top: number, rows: number, sampl
     const sample = Math.floor(position)
     const fraction = position - sample
     const amplitude = playing ? samples[sample] * (1 - fraction) + samples[Math.min(sample + 1, samples.length - 1)] * fraction : 0
-    const y = Math.round(middle - Math.max(-1, Math.min(1, amplitude * 1.5)) * middle)
+    const level = Math.max(-1, Math.min(1, amplitude * 1.5))
+    const traceStyle = Math.abs(index - scan) <= 3 ? liveTrace : trace
+    if (rows === 1) {
+      const bucket = Math.round(Math.abs(level) * (compactLevels.length - 1))
+      setCell(frame.cells, x, top, compactLevels.charCodeAt(bucket), bucket === 0 ? grid : traceStyle)
+      continue
+    }
+    const y = Math.round(middle - level * middle)
     for (let row = 0; row < rows; row++) {
       const axis = row === axisRow
-      if (playing && Math.abs(amplitude) > 0.018 && row === y) setCell(frame.cells, x, top + row, traceGlyph, Math.abs(index - scan) <= 3 ? liveTrace : trace)
+      if (playing && Math.abs(amplitude) > 0.018 && row === y) setCell(frame.cells, x, top + row, traceGlyph, traceStyle)
       else if (playing && Math.abs(amplitude) > 0.04 && Math.abs(row - y) === 1) setCell(frame.cells, x, top + row, glowGlyph, glow)
       else if (playing && row > Math.min(previous, y) && row < Math.max(previous, y)) setCell(frame.cells, x, top + row, fillGlyph, fill)
       else if (axis || index % 8 === 0) setCell(frame.cells, x, top + row, gridGlyph, grid)
@@ -151,9 +160,9 @@ export function createSequencer(sound = false) {
         return
       }
 
-      const { right, scopeTop, scopeRows, gridTop, trackTop, agentTop, expanded, padWidth, groupGap } = layout
-      const drawRight = (y: number, value: string, fg: Color) => {
-        text(frame, right - value.length - 1, y, value, { fg })
+      const { right, scopeTop, scopeRows, gridTop, voiceRow, trackTop, agentTop, expanded, padWidth, groupGap } = layout
+      const drawRight = (y: number, value: string, fg: Color, bg: Color = "default") => {
+        text(frame, right - value.length - 1, y, value, { fg, bg })
       }
       const playLabel = playing ? "▶ Playing" : "■ Paused"
       const header = expanded ? 1 : 0
@@ -162,15 +171,24 @@ export function createSequencer(sound = false) {
 
       section(frame, right, scopeTop, scopeRows + 1, "Signal / 48 kHz", scopeColor)
       const status = playhead < 0 ? playLabel : `▶ Step ${String(playhead + 1).padStart(2, "0")} / 16`
-      drawRight(scopeTop, " " + status + " ", scopeColor)
+      drawRight(scopeTop, " " + status + " ", scopeColor, panel)
       const progress = playing ? Math.min(1, (frame.time - scopeStart) / stepMs) : -1
       drawScope(frame, right, scopeTop + 1, scopeRows, scope, progress)
 
-      section(frame, right, gridTop, 6, "16 steps / " + presets[preset].name, rule)
+      section(frame, right, gridTop, 7, "16 steps / " + presets[preset].name, rule)
+      text(frame, 3, voiceRow, "Voice", { fg: mutedInk, bg: panel })
+      for (let row = 0; row < tracks.length; row++) {
+        const selected = row === track
+        const tint = colors[row]
+        const voice = (voiceKeys[row] + " " + tracks[row]).padEnd(voiceStride - 1)
+        text(frame, voiceStart + row * voiceStride, voiceRow, voice, {
+          fg: selected ? "#171425" : tint, bg: selected ? tint : "#282439", bold: selected,
+        })
+      }
       for (let i = 0; i < steps; i++) {
         const x = padStart + i * padWidth + Math.floor(i / 4) * groupGap
-        if (i === playhead) text(frame, x, gridTop + 1, "▼", { fg: ink, bold: true })
-        else if (i % 4 === 0) text(frame, x, gridTop + 1, String(i + 1), { fg: mutedInk })
+        if (i === playhead) text(frame, x, trackTop - 1, "▼", { fg: ink, bold: true })
+        else if (i % 4 === 0) text(frame, x, trackTop - 1, String(i + 1), { fg: mutedInk })
       }
       for (let row = 0; row < tracks.length; row++) {
         const y = trackTop + row
@@ -217,9 +235,17 @@ export function createSequencer(sound = false) {
     else if (key.name === "down") track = (track + 1) % tracks.length
     else if (key.name === "enter") grid[track][column] = !grid[track][column]
     else if (key.name === "mouse" && key.mouse?.action === "press" && key.mouse.button === "left") {
-      const { trackTop, padWidth, groupGap } = panelLayout(frame)
+      if (frame.rect.rows < minRows || frame.rect.columns < minColumns) return false
+      const { voiceRow, trackTop, padWidth, groupGap } = panelLayout(frame)
+      if (key.mouse.y === voiceRow) {
+        const offset = key.mouse.x - voiceStart
+        const voice = Math.floor(offset / voiceStride)
+        if (voice < 0 || voice >= tracks.length || offset % voiceStride === voiceStride - 1) return false
+        track = voice
+        return true
+      }
       const row = key.mouse.y - trackTop
-      if (frame.rect.rows < minRows || frame.rect.columns < minColumns || row < 0 || row >= tracks.length) return false
+      if (row < 0 || row >= tracks.length) return false
       const offset = key.mouse.x - padStart
       if (offset < 0) {
         if (key.mouse.x < 3 || key.mouse.x > 8) return false
@@ -234,7 +260,10 @@ export function createSequencer(sound = false) {
         grid[track][column] = !grid[track][column]
       }
     } else if (key.name !== "char") return false
-    else if (key.base === "space") play(!playing)
+    else if (voiceKeys.includes(key.text)) {
+      track = voiceKeys.indexOf(key.text)
+      return true
+    } else if (key.base === "space") play(!playing)
     else if (key.base === "m") muted[track] = !muted[track]
     else if (key.base === "p") load((preset + 1) % presets.length)
     else if (key.text === "+" || key.text === "=") bpm = Math.min(240, bpm + 1)
@@ -254,6 +283,7 @@ export function createSequencer(sound = false) {
     const state: Record<string, string | number | boolean | string[]> = {
       bpm, swing, playing, step: playhead + 1, preset: presets[preset].name,
       muted: tracks.filter((_, row) => muted[row]),
+      selectedVoice: tracks[track],
       commands,
     }
     for (let row = 0; row < tracks.length; row++) {
