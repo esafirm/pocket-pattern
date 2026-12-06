@@ -37,7 +37,7 @@ function run(argv, mode) {
     child.stdout.setEncoding("utf8")
     child.stdout.on("data", (chunk) => {
       output += chunk
-      if (firstFrameMs === null && output.includes("Pocket Pattern") && output.includes("Steps")) {
+      if (firstFrameMs === null && output.includes("Pocket Pattern") && output.includes("Q quit")) {
         firstFrameMs = performance.now() - started
       }
     })

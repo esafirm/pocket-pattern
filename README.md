@@ -97,9 +97,9 @@ Measured on an Apple M1 Pro (macOS arm64) with Node.js 26.13.0.
 
 | Runtime | First frame p50 | First frame p95 | Playback | View time p95 |
 | --- | ---: | ---: | ---: | ---: |
-| Node.js | 177.8 ms | 180.1 ms | 60.0 fps | 0.96 ms |
-| Native | 25.0 ms | 27.4 ms | 60.0 fps | 0.89 ms |
+| Node.js | 180.8 ms | 184.6 ms | 60.0 fps | 0.50 ms |
+| Native | 27.2 ms | 31.0 ms | 60.0 fps | 0.46 ms |
 
-The stripped executable is **2,375,424 bytes (2.38 MB)** and starts **7.1× faster** at the median in this harness. The reference post reports a 2.2 MB executable for its demo.
+The stripped executable is **2,392,048 bytes (2.39 MB)** and starts **6.6× faster** at the median in this harness. The reference post reports a 2.2 MB executable for its demo.
 
 Pocket Pattern was inspired by [the TR-808 terminal demo](https://x.com/RaillyHugo/status/2129426169153908783). See [third-party notices](THIRD_PARTY_NOTICES.md) for dependencies.

@@ -15,11 +15,12 @@ test("keyboard, mouse, and MCP edit the same live pattern", () => {
   const initial = agent.snapshot().components[0]
   assert.deepEqual(initial.actions.slice().sort(), ["pattern", "swing", "tempo", "transport"])
   assert.match(initial.state.commands.join("\n"), /pattern \[track, \.\.\.steps\]/)
-  assert.match(app.screen().join("\n"), /Prompt from a connected client/)
+  assert.match(app.screen().join("\n"), /Try in your MCP client/)
   assert.deepEqual(initial.state.kick, ["1", "5", "9", "13"])
   app.press("enter")
   assert.deepEqual(state().kick, ["5", "9", "13"])
-  app.click(10, 10)
+  const kick = app.find("kick")!
+  app.click(10, kick.y)
   assert.deepEqual(state().kick, ["1", "5", "9", "13"])
   assert.equal(act("pattern", ["hat", "2", "6"]).ok, true)
   assert.deepEqual(state().hat, ["2", "6"])
@@ -35,6 +36,11 @@ test("keyboard, mouse, and MCP edit the same live pattern", () => {
   assert.ok(Number(state().step) >= 1)
   app.press("space")
   assert.equal(state().playing, false)
+  app.resize(44, 16)
+  const hat = app.find("hat")!
+  app.click(40, hat.y)
+  assert.deepEqual(state().hat, ["2", "6", "16"])
+  assert.match(app.screen().join("\n"), /Q quit/)
   app.resize(20, 10)
   assert.equal(state().bpm, 132)
 })
