@@ -18,7 +18,7 @@ test("keyboard, mouse, and MCP edit the same live pattern", () => {
   const initial = agent.snapshot().components[0]
   assert.deepEqual(initial.actions.slice().sort(), ["pattern", "swing", "tempo", "transport"])
   assert.match(initial.state.commands.join("\n"), /pattern \[track, \.\.\.steps\]/)
-  assert.match(app.screen().join("\n"), /Try in your MCP client/)
+  assert.match(app.screen().join("\n"), /Add a hat on step 16/)
   assert.deepEqual(initial.state.kick, ["1", "5", "9", "13"])
   app.press("enter")
   assert.deepEqual(state().kick, ["5", "9", "13"])
@@ -132,4 +132,29 @@ test("a sound is chosen only after confirming the audition", () => {
   assert.equal(state().sounds[2], "Open hat")
   app.press("u")
   assert.equal(state().sounds[2], "Closed hat")
+})
+
+test("terminal prompts preview shared edits before applying them", () => {
+  const app = createTestApp({ ...createSequencer(), columns: 80, rows: 24 })
+  const agent = createAgent(app)
+  const state = () => agent.snapshot().components[0].state
+  app.press("/")
+  app.type("Add a hat on step 16; 128 BPM; 57% swing")
+  app.press("enter")
+  assert.match(app.screen().join("\n"), /Preview prompt/)
+  assert.deepEqual(state().hat, ["3", "7", "11", "15"])
+  assert.equal(state().bpm, 124)
+  app.press("enter")
+  assert.deepEqual(state().hat, ["3", "7", "11", "15", "16"])
+  assert.equal(state().bpm, 128)
+  assert.equal(state().swing, 57)
+  app.press("u")
+  assert.equal(state().bpm, 124)
+  assert.deepEqual(state().hat, ["3", "7", "11", "15"])
+
+  app.press("/")
+  app.type("140 BPM; add a hat on step 17")
+  app.press("enter")
+  assert.equal(state().bpm, 124)
+  assert.match(app.screen().join("\n"), /Expected a track/)
 })

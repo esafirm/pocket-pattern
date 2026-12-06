@@ -1,4 +1,5 @@
 import { center, definePrimitive, Dialog, drawBox, Input, Listbox, paint, setCell, text, type Color, type Frame, type Key, type RootFunction, type RootProps } from "tui"
+import { editBeat, previewPrompt } from "./edits.ts"
 import { createSynth } from "./synth.ts"
 
 import { readPattern, savePattern, soundNames, steps, tracks, type Pattern } from "./pattern.ts"
@@ -93,12 +94,6 @@ function drawScope(frame: Frame, right: number, top: number, rows: number, sampl
   }
 }
 
-function parseInteger(value: string, min: number, max: number) {
-  if (!/^\d+$/.test(value)) return -1
-  const number = Number(value)
-  return number >= min && number <= max ? number : -1
-}
-
 export function createSequencer(sound = false) {
   const synth = createSynth()
   let grid: boolean[][] = []
@@ -109,9 +104,11 @@ export function createSequencer(sound = false) {
   let swing = 54
   let preset = 0
   let patternName = ""
-  let fileDialog = ""
-  let filePath = ""
-  let fileError = ""
+  let inputDialog = ""
+  let inputValue = ""
+  let inputError = ""
+  let proposal: ReturnType<typeof previewPrompt> | null = null
+  let proposalBaseline = ""
   const undo: Pattern[] = []
   const redo: Pattern[] = []
   let agentEditing = false
@@ -179,28 +176,36 @@ export function createSequencer(sound = false) {
     lastEdit = label + " applied"
   }
 
-  function openFileDialog(title: string) {
-    fileDialog = title
-    filePath = ""
-    fileError = ""
+  function openInputDialog(title: string) {
+    inputDialog = title
+    inputValue = ""
+    inputError = ""
   }
 
-  function submitFile(value: string) {
+  function submitInput(value: string) {
     const path = value.trim()
     if (!path) {
-      fileError = "Enter a file path."
+      inputError = inputDialog === "Prompt" ? "Enter a pattern edit." : "Enter a file path."
       return
     }
     try {
-      if (fileDialog === "Save pattern") savePattern(path, currentPattern())
+      if (inputDialog === "Prompt") {
+        const draft = currentPattern()
+        const baseline = JSON.stringify(draft)
+        proposal = previewPrompt(path, draft)
+        proposalBaseline = baseline
+        inputDialog = ""
+        return
+      }
+      if (inputDialog === "Save pattern") savePattern(path, currentPattern())
       else {
         const pattern = readPattern(path)
         editPattern(() => restorePattern(pattern))
       }
-      lastEdit = (fileDialog === "Save pattern" ? "Saved " : "Loaded ") + path
-      fileDialog = ""
+      lastEdit = (inputDialog === "Save pattern" ? "Saved " : "Loaded ") + path
+      inputDialog = ""
     } catch (error) {
-      fileError = error instanceof Error ? error.message : String(error)
+      inputError = error instanceof Error ? error.message : String(error)
     }
   }
 
@@ -288,8 +293,8 @@ export function createSequencer(sound = false) {
       section(frame, right, agentTop, expanded ? 3 : 2, "Agent / MCP", agentColor)
       const clip = { x: 3, y: agentTop + 1, columns: right - 4, rows: 2 }
       const prompt = expanded
-        ? 'Try in your MCP client: "Add a hat on step 16"'
-        : 'Try: "Add a hat on step 16"'
+        ? '/ prompt: "Add a hat on step 16"  •  MCP available'
+        : '/ prompt: "Add a hat on step 16"'
       text(frame, 3, agentTop + 1, !expanded && lastEdit ? lastEdit : "› " + prompt, { fg: ink }, clip)
       if (expanded) {
         text(frame, 3, agentTop + 2, lastEdit || "Waiting for an MCP edit", { fg: lastEdit ? agentColor : mutedInk }, clip)
@@ -320,18 +325,48 @@ export function createSequencer(sound = false) {
           text(frame, rect.x + 2, rect.y + 4, "↑↓ audition  Enter apply  Esc cancel", { fg: mutedInk })
         }))
       }
-      if (fileDialog) {
+      if (proposal) {
+        const pending = proposal
+        const rect = center(frame.rect, Math.min(64, columns - 4), pending.changes.length + 5)
+        Dialog.Root(frame, {
+          id: "proposal", open: true, title: "Preview prompt", agent: "hidden",
+          onOpenChange: (open) => { if (!open) proposal = null },
+        }, (root) => Dialog.Content(root, rect, () => {
+          const clip = { x: rect.x + 2, y: rect.y + 1, columns: rect.columns - 4, rows: pending.changes.length }
+          for (let i = 0; i < pending.changes.length; i++) {
+            text(frame, clip.x, clip.y + i, pending.changes[i], { fg: ink }, clip)
+          }
+          Listbox.Root(frame, {
+            id: "apply-prompt", agent: "hidden",
+            items: [{ value: "apply", label: "Apply changes" }, { value: "cancel", label: "Cancel" }],
+            onValueChange: (value) => {
+              proposal = null
+              if (value !== "apply") return
+              if (JSON.stringify(currentPattern()) !== proposalBaseline) {
+                lastEdit = "Pattern changed. Preview your prompt again."
+                return
+              }
+              editPattern(() => restorePattern(pending.pattern))
+              if (pending.transport) play(pending.transport === "play")
+              lastEdit = "Prompt applied"
+            },
+          }, (list) => Listbox.Content(list, {
+            x: rect.x + 2, y: rect.y + pending.changes.length + 2, columns: rect.columns - 4, rows: 2,
+          }))
+        }))
+      }
+      if (inputDialog) {
         const rect = center(frame.rect, Math.min(64, columns - 4), 6)
         Dialog.Root(frame, {
-          id: "pattern-file", open: true, title: fileDialog, agent: "hidden",
-          onOpenChange: (open) => { if (!open) fileDialog = "" },
+          id: "edit-input", open: true, title: inputDialog, agent: "hidden",
+          onOpenChange: (open) => { if (!open) inputDialog = "" },
         }, (root) => Dialog.Content(root, rect, () => {
           Input.Root(frame, {
-            id: "file-path", value: filePath, placeholder: "pattern.json", agent: "hidden",
-            onValueChange: (value) => { filePath = value; fileError = "" },
-            onSubmit: submitFile,
+            id: "edit-input-field", value: inputValue, placeholder: inputDialog === "Prompt" ? "Add a hat on step 16" : "pattern.json", agent: "hidden",
+            onValueChange: (value) => { inputValue = value; inputError = "" },
+            onSubmit: submitInput,
           }, (input) => Input.Field(input, { x: rect.x + 2, y: rect.y + 2, columns: rect.columns - 4, rows: 1 }))
-          text(frame, rect.x + 2, rect.y + 4, fileError || "Enter confirm  Esc cancel", { fg: mutedInk }, {
+          text(frame, rect.x + 2, rect.y + 4, inputError || "Enter confirm  Esc cancel", { fg: mutedInk }, {
             x: rect.x + 2, y: rect.y + 4, columns: rect.columns - 4, rows: 1,
           })
         }))
@@ -384,11 +419,12 @@ export function createSequencer(sound = false) {
       moveHistory(redo, undo, "Redo")
       return true
     }
+    else if (key.text === "/") openInputDialog("Prompt")
     else if (key.base === "i") {
       pickingSound = true
       if (soundEnabled) synth.audition(track, sounds[track])
-    } else if (key.base === "s") openFileDialog("Save pattern")
-    else if (key.base === "l") openFileDialog("Load pattern")
+    } else if (key.base === "s") openInputDialog("Save pattern")
+    else if (key.base === "l") openInputDialog("Load pattern")
     else if (key.base === "p") editPattern(() => load((preset + 1) % presets.length))
     else if (key.text === "+" || key.text === "=") editPattern(() => { bpm = Math.min(240, bpm + 1) })
     else if (key.text === "-") editPattern(() => { bpm = Math.max(40, bpm - 1) })
@@ -414,35 +450,25 @@ export function createSequencer(sound = false) {
     for (let row = 0; row < tracks.length; row++) {
       state[tracks[row]] = grid[row].flatMap((on, i) => on ? [String(i + 1)] : [])
     }
+    function apply(action: string, args: readonly string[]) {
+      try {
+        const draft = currentPattern()
+        const label = editBeat(draft, action, args)
+        editPattern(() => restorePattern(draft), true)
+        lastEdit = "MCP / " + label
+        frame.redraw()
+        return ""
+      } catch (error) {
+        return error instanceof Error ? error.message : String(error)
+      }
+    }
     return {
       state,
       items: tracks.map((name) => ({ value: name, label: name })),
       actions: {
-        pattern: (args: readonly string[]) => {
-          const row = tracks.indexOf(args[0])
-          const indexes = args.slice(1).map((arg) => parseInteger(arg, 1, steps))
-          if (row < 0 || indexes.includes(-1)) return "Expected a track followed by step numbers (1–16)."
-          editPattern(() => { grid[row] = grid[row].map((_, i) => indexes.includes(i + 1)) }, true)
-          lastEdit = `MCP / ${args[0]} → ${indexes.join(", ") || "cleared"}`
-          frame.redraw()
-          return ""
-        },
-        tempo: (args: readonly string[]) => {
-          const value = parseInteger(args[0] ?? "", 40, 240)
-          if (args.length !== 1 || value < 0) return "Expected a tempo from 40 to 240 BPM."
-          editPattern(() => { bpm = value }, true)
-          lastEdit = `MCP / tempo → ${bpm} BPM`
-          frame.redraw()
-          return ""
-        },
-        swing: (args: readonly string[]) => {
-          const value = parseInteger(args[0] ?? "", 50, 75)
-          if (args.length !== 1 || value < 0) return "Expected a swing percentage from 50 to 75."
-          editPattern(() => { swing = value }, true)
-          lastEdit = `MCP / swing → ${swing}%`
-          frame.redraw()
-          return ""
-        },
+        pattern: (args: readonly string[]) => apply("pattern", args),
+        tempo: (args: readonly string[]) => apply("tempo", args),
+        swing: (args: readonly string[]) => apply("swing", args),
         transport: (args: readonly string[]) => {
           if (args.length !== 1 || (args[0] !== "play" && args[0] !== "pause")) return "Expected play or pause."
           play(args[0] === "play")

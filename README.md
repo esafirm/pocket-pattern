@@ -32,6 +32,8 @@ Press **I** to choose a sound for the selected track. **↑/↓** auditions the 
 
 ## Prompt the drum machine
 
+Press **/** in Pocket Pattern to enter a local prompt. Try `Add a hat on step 16; 128 BPM; 57% swing` or `Make a house beat at 128 BPM; play`. Enter previews the edits, Enter again applies them, and Esc cancels. Local prompts support house beats, track steps, tempo, swing, and transport without an AI service. Use an MCP client for open-ended requests.
+
 Build and start Pocket Pattern in one terminal. Leave it running while you prompt it.
 
 ```sh
