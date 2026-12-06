@@ -175,3 +175,33 @@ test("accents enable a pad and are removed when that pad is switched off", () =>
   assert.deepEqual(state().hatAccents, ["16"])
   assert.ok(state().hat.includes("16"))
 })
+
+test("queued patterns play for one bar each before the last one loops", () => {
+  const dir = mkdtempSync(join(tmpdir(), "pocket-pattern-chain-"))
+  const starter = join(dir, "starter.json")
+  const fill = join(dir, "fill.json")
+  const app = createTestApp({ ...createSequencer(), columns: 80, rows: 24 })
+  const agent = createAgent(app)
+  const state = () => agent.snapshot().components[0].state
+  function enterPath(key: string, path: string) {
+    app.press(key)
+    app.type(path)
+    app.press("enter")
+  }
+  enterPath("s", starter)
+  app.press("p")
+  enterPath("s", fill)
+  app.press("p")
+  enterPath("c", fill)
+  enterPath("c", starter)
+  assert.deepEqual(state().queuedPatterns, ["fill.json", "starter.json"])
+  app.press("space")
+  for (let i = 0; i < 60; i++) app.advance(16)
+  assert.equal(state().preset, "Empty tape")
+  for (let i = 0; i < 80; i++) app.advance(16)
+  assert.equal(state().preset, "Broken signal")
+  assert.deepEqual(state().queuedPatterns, ["starter.json"])
+  for (let i = 0; i < 150; i++) app.advance(16)
+  assert.equal(state().preset, "Night drive")
+  assert.deepEqual(state().queuedPatterns, [])
+})

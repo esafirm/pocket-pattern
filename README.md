@@ -32,6 +32,8 @@ Press **I** to choose a sound for the selected track. **↑/↓** auditions the 
 
 Press **X** to toggle an accent on the current pad. Accents play louder, appear as a plus on the grid, and are saved with the pattern. MCP clients can use `accent` with a track name and its accented steps.
 
+Press **C** to queue a saved pattern for the next bar, and repeat to chain more. Each queued pattern plays for one bar and the last pattern loops. **Shift+C** clears the waiting patterns.
+
 ## Prompt the drum machine
 
 Press **/** in Pocket Pattern to enter a local prompt. Try `Add a hat on step 16; 128 BPM; 57% swing` or `Make a house beat at 128 BPM; play`. Enter previews the edits, Enter again applies them, and Esc cancels. Local prompts support house beats, track steps, tempo, swing, and transport without an AI service. Use an MCP client for open-ended requests.

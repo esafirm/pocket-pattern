@@ -1,3 +1,4 @@
+import { basename } from "node:path"
 import { center, definePrimitive, Dialog, drawBox, Input, Listbox, paint, setCell, text, type Color, type Frame, type Key, type RootFunction, type RootProps } from "tui"
 import { editBeat, previewPrompt } from "./edits.ts"
 import { createSynth } from "./synth.ts"
@@ -111,6 +112,7 @@ export function createSequencer(sound = false) {
   let inputError = ""
   let proposal: ReturnType<typeof previewPrompt> | null = null
   let proposalBaseline = ""
+  const queue: { label: string; pattern: Pattern }[] = []
   const undo: Pattern[] = []
   const redo: Pattern[] = []
   let agentEditing = false
@@ -208,6 +210,15 @@ export function createSequencer(sound = false) {
         inputDialog = ""
         return
       }
+      if (inputDialog === "Queue pattern") {
+        if (queue.length >= 16) throw new Error("The queue holds up to 16 patterns.")
+        const pattern = readPattern(path)
+        const label = basename(path)
+        queue.push({ label, pattern })
+        lastEdit = "Queued " + label
+        inputDialog = ""
+        return
+      }
       if (inputDialog === "Save pattern") savePattern(path, currentPattern())
       else {
         const pattern = readPattern(path)
@@ -232,6 +243,13 @@ export function createSequencer(sound = false) {
   function advance(now: number) {
     if (!playing || now < due) return
     if (due === 0 || now - due > 250) due = now
+    if (playhead === steps - 1) {
+      const next = queue.shift()
+      if (next) {
+        editPattern(() => restorePattern(next.pattern))
+        lastEdit = "Playing " + next.label
+      }
+    }
     playhead = (playhead + 1) % steps
     const share = playhead % 2 === 0 ? swing : 100 - swing
     scopeStart = due
@@ -267,7 +285,8 @@ export function createSequencer(sound = false) {
       const progress = playing ? Math.min(1, (frame.time - scopeStart) / stepMs) : -1
       drawScope(frame, right, scopeTop + 1, scopeRows, scope, progress)
 
-      section(frame, right, gridTop, 7, "16 steps / " + patternName, rule)
+      const queueLabel = queue.length ? " / " + queue.length + " queued" : ""
+      section(frame, right, gridTop, 7, "16 steps" + queueLabel + " / " + patternName, rule)
       text(frame, 3, voiceRow, "Voice", { fg: mutedInk, bg: panel })
       for (let row = 0; row < tracks.length; row++) {
         const selected = row === track
@@ -315,7 +334,7 @@ export function createSequencer(sound = false) {
       const soundState = !playing && soundEnabled ? "Sound armed" : synth.status()
       text(frame, 2, footer, "Space play  Enter pad  X accent  Q quit", { fg: mutedInk })
       if (right >= 39 + soundState.length) drawRight(footer, soundState, mutedInk)
-      if (expanded) text(frame, 2, footer + 1, "S save  L load  U undo  R redo  I sounds  A audio", { fg: mutedInk })
+      if (expanded) text(frame, 2, footer + 1, "S save  L load  C queue  U/R undo/redo  I sounds  A audio", { fg: mutedInk })
       if (pickingSound) {
         const rect = center(frame.rect, Math.min(44, columns - 4), 6)
         Dialog.Root(frame, {
@@ -440,6 +459,14 @@ export function createSequencer(sound = false) {
       if (soundEnabled) synth.audition(track, sounds[track])
     } else if (key.base === "s") openInputDialog("Save pattern")
     else if (key.base === "l") openInputDialog("Load pattern")
+    else if (key.base === "c") {
+      if (key.shift || key.text === "C") {
+        queue.length = 0
+        lastEdit = "Queue cleared"
+        return true
+      }
+      openInputDialog("Queue pattern")
+    }
     else if (key.base === "p") editPattern(() => load((preset + 1) % presets.length))
     else if (key.text === "+" || key.text === "=") editPattern(() => { bpm = Math.min(240, bpm + 1) })
     else if (key.text === "-") editPattern(() => { bpm = Math.max(40, bpm - 1) })
@@ -459,6 +486,7 @@ export function createSequencer(sound = false) {
       bpm, swing, playing, step: playhead + 1, preset: presets[preset].name,
       muted: tracks.filter((_, row) => muted[row]),
       selectedVoice: tracks[track],
+      queuedPatterns: queue.map((item) => item.label),
       sounds: sounds.map((sound, row) => soundNames[row][sound]),
       commands,
     }
