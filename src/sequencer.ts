@@ -1,7 +1,7 @@
-import { center, definePrimitive, Dialog, drawBox, Input, paint, setCell, text, type Color, type Frame, type Key, type RootFunction, type RootProps } from "tui"
+import { center, definePrimitive, Dialog, drawBox, Input, Listbox, paint, setCell, text, type Color, type Frame, type Key, type RootFunction, type RootProps } from "tui"
 import { createSynth } from "./synth.ts"
 
-import { readPattern, savePattern, steps, tracks, type Pattern } from "./pattern.ts"
+import { readPattern, savePattern, soundNames, steps, tracks, type Pattern } from "./pattern.ts"
 const colors = ["#FF887F", "#FFC873", "#70DFC9", "#BAAAFF"] as const
 const ink = "#F6F0FC"
 const mutedInk = "#B4ADC7"
@@ -103,6 +103,8 @@ export function createSequencer(sound = false) {
   const synth = createSynth()
   let grid: boolean[][] = []
   const muted = [false, false, false, false]
+  const sounds = [0, 0, 0, 0]
+  let pickingSound = false
   let bpm = 124
   let swing = 54
   let preset = 0
@@ -132,11 +134,12 @@ export function createSequencer(sound = false) {
     swing = selected.swing
     grid = selected.rows.map((row) => Array.from({ length: steps }, (_, i) => row.includes(i + 1)))
     muted.fill(false)
+    sounds.fill(0)
   }
   load(0)
 
   function currentPattern(): Pattern {
-    return { name: patternName, bpm, swing, grid: grid.map((row) => row.slice()), muted: muted.slice() }
+    return { name: patternName, bpm, swing, grid: grid.map((row) => row.slice()), muted: muted.slice(), sounds: sounds.slice() }
   }
 
   function restorePattern(pattern: Pattern) {
@@ -145,7 +148,10 @@ export function createSequencer(sound = false) {
     bpm = pattern.bpm
     swing = pattern.swing
     grid = pattern.grid.map((row) => row.slice())
-    for (let row = 0; row < tracks.length; row++) muted[row] = pattern.muted[row]
+    for (let row = 0; row < tracks.length; row++) {
+      muted[row] = pattern.muted[row]
+      sounds[row] = pattern.sounds[row]
+    }
   }
 
   function editPattern(change: () => void, agent = false) {
@@ -214,7 +220,7 @@ export function createSequencer(sound = false) {
     const share = playhead % 2 === 0 ? swing : 100 - swing
     scopeStart = due
     stepMs = 30000 / bpm * share / 100
-    scope = synth.mix(grid.map((row) => row[playhead]), muted, stepMs)
+    scope = synth.mix(grid.map((row) => row[playhead]), muted, stepMs, sounds)
     due += stepMs
   }
 
@@ -293,7 +299,27 @@ export function createSequencer(sound = false) {
       const soundState = !playing && soundEnabled ? "Sound armed" : synth.status()
       text(frame, 2, footer, "Space play  Enter pad  M mute  Q quit", { fg: mutedInk })
       if (right >= 39 + soundState.length) drawRight(footer, soundState, mutedInk)
-      if (expanded) text(frame, 2, footer + 1, "S save  L load  U undo  R redo  P preset  A audio", { fg: mutedInk })
+      if (expanded) text(frame, 2, footer + 1, "S save  L load  U undo  R redo  I sounds  A audio", { fg: mutedInk })
+      if (pickingSound) {
+        const rect = center(frame.rect, Math.min(44, columns - 4), 6)
+        Dialog.Root(frame, {
+          id: "sounds", open: true, title: "Sound / " + tracks[track], agent: "hidden",
+          onOpenChange: (open) => { if (!open) pickingSound = false },
+        }, (root) => Dialog.Content(root, rect, () => {
+          Listbox.Root(frame, {
+            id: "sound-list", agent: "hidden",
+            items: soundNames[track].map((label, index) => ({ label, value: String(index) })),
+            defaultHighlighted: String(sounds[track]),
+            onHighlight: (value) => { if (soundEnabled) synth.audition(track, Number(value)) },
+            onValueChange: (value) => {
+              editPattern(() => { sounds[track] = Number(value) })
+              lastEdit = tracks[track] + " / " + soundNames[track][sounds[track]]
+              pickingSound = false
+            },
+          }, (list) => Listbox.Content(list, { x: rect.x + 2, y: rect.y + 1, columns: rect.columns - 4, rows: 2 }))
+          text(frame, rect.x + 2, rect.y + 4, "↑↓ audition  Enter apply  Esc cancel", { fg: mutedInk })
+        }))
+      }
       if (fileDialog) {
         const rect = center(frame.rect, Math.min(64, columns - 4), 6)
         Dialog.Root(frame, {
@@ -358,7 +384,10 @@ export function createSequencer(sound = false) {
       moveHistory(redo, undo, "Redo")
       return true
     }
-    else if (key.base === "s") openFileDialog("Save pattern")
+    else if (key.base === "i") {
+      pickingSound = true
+      if (soundEnabled) synth.audition(track, sounds[track])
+    } else if (key.base === "s") openFileDialog("Save pattern")
     else if (key.base === "l") openFileDialog("Load pattern")
     else if (key.base === "p") editPattern(() => load((preset + 1) % presets.length))
     else if (key.text === "+" || key.text === "=") editPattern(() => { bpm = Math.min(240, bpm + 1) })
@@ -379,6 +408,7 @@ export function createSequencer(sound = false) {
       bpm, swing, playing, step: playhead + 1, preset: presets[preset].name,
       muted: tracks.filter((_, row) => muted[row]),
       selectedVoice: tracks[track],
+      sounds: sounds.map((sound, row) => soundNames[row][sound]),
       commands,
     }
     for (let row = 0; row < tracks.length; row++) {

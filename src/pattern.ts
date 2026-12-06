@@ -2,6 +2,12 @@ import { readFileSync, statSync, writeFileSync } from "node:fs"
 
 export const tracks = ["kick", "clap", "hat", "bass"]
 export const steps = 16
+export const soundNames = [
+  ["Deep kick", "Punch kick"],
+  ["Room clap", "Dry clap"],
+  ["Closed hat", "Open hat"],
+  ["Sine bass", "Buzz bass"],
+]
 
 export interface Pattern {
   name: string
@@ -9,6 +15,7 @@ export interface Pattern {
   swing: number
   grid: boolean[][]
   muted: boolean[]
+  sounds: number[]
 }
 
 export function readPattern(path: string): Pattern {
@@ -23,7 +30,12 @@ export function readPattern(path: string): Pattern {
       !Array.isArray(value.muted) || value.muted.length !== tracks.length || !value.muted.every((mute) => typeof mute === "boolean")) {
     throw new Error("Invalid Pocket Pattern file.")
   }
-  return { name: value.name, bpm: value.bpm, swing: value.swing, grid: value.grid, muted: value.muted }
+  const sounds = value.sounds === undefined ? tracks.map(() => 0) : value.sounds
+  if (!Array.isArray(sounds) || sounds.length !== tracks.length ||
+      !sounds.every((sound, row) => Number.isInteger(sound) && sound >= 0 && sound < soundNames[row].length)) {
+    throw new Error("Invalid instrument sounds.")
+  }
+  return { sounds, name: value.name, bpm: value.bpm, swing: value.swing, grid: value.grid, muted: value.muted }
 }
 
 export function savePattern(path: string, pattern: Pattern) {

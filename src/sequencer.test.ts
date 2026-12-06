@@ -115,3 +115,21 @@ test("undo groups an MCP request and redo restores its applied edits", () => {
   app.press("r")
   assert.equal(state().bpm, 124)
 })
+
+test("a sound is chosen only after confirming the audition", () => {
+  const app = createTestApp({ ...createSequencer(), columns: 80, rows: 24 })
+  const agent = createAgent(app)
+  const state = () => agent.snapshot().components[0].state
+  app.press("3")
+  app.press("i")
+  app.press("down")
+  assert.equal(state().sounds[2], "Closed hat")
+  app.press("escape")
+  assert.equal(state().sounds[2], "Closed hat")
+  app.press("i")
+  app.press("down")
+  app.press("enter")
+  assert.equal(state().sounds[2], "Open hat")
+  app.press("u")
+  assert.equal(state().sounds[2], "Closed hat")
+})

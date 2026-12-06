@@ -28,6 +28,8 @@ Use **S** to save a new JSON pattern file and **L** to load one. Enter a file pa
 
 Press **U** to undo and **R** to redo pattern changes. One MCP request is one undo step, including any edits applied before a later action fails.
 
+Press **I** to choose a sound for the selected track. **↑/↓** auditions the highlighted sound when audio is enabled. **Enter** applies it and **Esc** cancels. Sound choices are saved with the pattern.
+
 ## Prompt the drum machine
 
 Build and start Pocket Pattern in one terminal. Leave it running while you prompt it.
