@@ -1,8 +1,9 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { mkdtempSync, readFileSync } from "node:fs"
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { setTimeout as delay } from "node:timers/promises"
 import { createTestApp, type Frame } from "tui"
 import { createAgent } from "tui/agent"
 import { createSequencer } from "./sequencer.ts"
@@ -278,4 +279,36 @@ test("MCP batches preview changed pads, cancel cleanly, and reject invalid edits
   app.press("enter")
   assert.equal(state().bpm, 133)
   assert.deepEqual(state().hat, ["16"])
+})
+
+test("the browser ignores unrelated JSON and can audition, queue, and load a saved beat", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pocket-pattern-browser-"))
+  const app = createTestApp({ ...createSequencer(false, false, undefined, dir), columns: 80, rows: 24 })
+  const state = () => createAgent(app).snapshot().components[0].state
+  app.press("p")
+  app.press("s")
+  app.type(join(dir, "fill.json"))
+  app.press("enter")
+  writeFileSync(join(dir, "unrelated.json"), "{}")
+  app.press("p")
+  async function browse() {
+    app.press("b")
+    for (let i = 0; i < 100 && !app.find("fill.json  108 BPM"); i++) await delay(10)
+    assert.ok(app.find("fill.json  108 BPM"))
+    assert.equal(app.find("unrelated.json"), null)
+    app.press("enter")
+    assert.ok(app.find("Audition one bar"))
+  }
+  await browse()
+  app.press("enter")
+  assert.ok(app.find("Audio is off"))
+  assert.equal(state().preset, "Empty tape")
+  app.press("down")
+  app.press("down")
+  app.press("enter")
+  assert.deepEqual(state().queuedPatterns, ["fill.json"])
+  await browse()
+  app.press("down")
+  app.press("enter")
+  assert.equal(state().preset, "Broken signal")
 })

@@ -3,9 +3,9 @@ import { center, definePrimitive, Dialog, drawBox, Input, Listbox, paint, setCel
 import type { AgentStep } from "tui/agent"
 import { editBeat, previewPrompt } from "./edits.ts"
 import { createSynth, SAMPLE_RATE } from "./synth.ts"
-import { exportWav } from "./wav.ts"
+import { exportWav, renderWav } from "./wav.ts"
 
-import { emptyGrid, readPattern, savePattern, soundNames, stepDuration, steps, tracks, type Pattern } from "./pattern.ts"
+import { browsePatterns, emptyGrid, readPattern, savePattern, soundNames, stepDuration, steps, tracks, type Pattern, type SavedPattern } from "./pattern.ts"
 const colors = ["#FF887F", "#FFC873", "#70DFC9", "#BAAAFF"] as const
 const ink = "#F6F0FC"
 const mutedInk = "#B4ADC7"
@@ -98,7 +98,7 @@ function drawScope(frame: Frame, right: number, top: number, rows: number, sampl
   }
 }
 
-export function createSequencer(sound = false, realtime = false, onStep?: (latenessMs: number) => void) {
+export function createSequencer(sound = false, realtime = false, onStep?: (latenessMs: number) => void, library = process.env.POCKET_PATTERN_LIBRARY || ".") {
   const synth = createSynth()
   let grid: boolean[][] = []
   let accents = emptyGrid()
@@ -115,7 +115,8 @@ export function createSequencer(sound = false, realtime = false, onStep?: (laten
   let proposal: ReturnType<typeof previewPrompt> | null = null
   let proposalBaseline = ""
   let proposalFromMcp = false
-  const queue: { label: string; pattern: Pattern }[] = []
+  const queue: SavedPattern[] = []
+  let browser: { items: SavedPattern[]; message: string; selected: SavedPattern | null } | null = null
   const undo: Pattern[] = []
   const redo: Pattern[] = []
   let track = 0
@@ -217,11 +218,7 @@ export function createSequencer(sound = false, realtime = false, onStep?: (laten
         return
       }
       if (inputDialog === "Queue pattern") {
-        if (queue.length >= 16) throw new Error("The queue holds up to 16 patterns.")
-        const pattern = readPattern(path)
-        const label = basename(path)
-        queue.push({ label, pattern })
-        lastEdit = "Queued " + label
+        enqueue({ label: basename(path), pattern: readPattern(path) })
         inputDialog = ""
         return
       }
@@ -237,9 +234,49 @@ export function createSequencer(sound = false, realtime = false, onStep?: (laten
     }
   }
 
+  function enqueue(item: SavedPattern) {
+    if (queue.length >= 16) throw new Error("The queue holds up to 16 patterns.")
+    queue.push(item)
+    lastEdit = "Queued " + item.label
+  }
+
+  function openBrowser(frame: Frame) {
+    const state = { items: [] as SavedPattern[], message: "Reading patterns…", selected: null as SavedPattern | null }
+    browser = state
+    browsePatterns(library).then((items) => {
+      state.items = items
+      state.message = items.length ? "Enter opens actions  Esc closes" : "No saved patterns. Save one with S."
+      frame.redraw()
+    }, () => {
+      state.message = "Could not read the pattern folder."
+      frame.redraw()
+    })
+  }
+
+  function browserAction(item: SavedPattern, action: string) {
+    const state = browser
+    if (!state) return
+    if (action === "audition") {
+      if (soundEnabled) synth.auditionPcm(renderWav(item.pattern).subarray(44))
+      state.message = soundEnabled ? "Auditioning one bar" : "Audio is off. Use A to enable it."
+      return
+    }
+    try {
+      if (action === "queue") enqueue(item)
+      else {
+        editPattern(() => restorePattern(item.pattern))
+        lastEdit = "Loaded " + item.label
+      }
+      synth.stopAudition()
+      browser = null
+    } catch (error) {
+      state.message = error instanceof Error ? error.message : String(error)
+    }
+  }
+
   function proposeAgentEdits(edits: readonly AgentStep[]) {
     try {
-      if (proposal || inputDialog || pickingSound) throw new Error("Finish the open edit first.")
+      if (proposal || inputDialog || pickingSound || browser) throw new Error("Finish the open edit first.")
       if (edits.length === 0 || edits.length > 16) throw new Error("Expected 1–16 edits.")
       const pattern = currentPattern()
       const baseline = JSON.stringify(pattern)
@@ -430,7 +467,48 @@ export function createSequencer(sound = false, realtime = false, onStep?: (laten
       const soundState = !playing && soundEnabled ? "Sound armed" : synth.status()
       text(frame, 2, footer, "Space play  Enter pad  X accent  Q quit", { fg: mutedInk })
       if (right >= 39 + soundState.length) drawRight(footer, soundState, mutedInk)
-      if (expanded) text(frame, 2, footer + 1, "S save  L load  C queue  U/R undo/redo  I sounds  W WAV", { fg: mutedInk })
+      if (expanded) text(frame, 2, footer + 1, "B browse  S save  U/R undo/redo  I sounds  W WAV", { fg: mutedInk })
+      if (browser) {
+        const state = browser
+        const selected = state.selected
+        const rect = center(frame.rect, Math.min(64, columns - 4), Math.min(12, Math.max(6, state.items.length + 4)))
+        const title = selected ? selected.label : "Saved patterns"
+        Dialog.Root(frame, {
+          id: selected ? "pattern-actions" : "pattern-browser", open: true, title, agent: "hidden",
+          onOpenChange: (open) => {
+            if (open) return
+            synth.stopAudition()
+            if (state.selected) {
+              state.selected = null
+              state.message = "Enter opens actions  Esc closes"
+            } else browser = null
+          },
+        }, (root) => Dialog.Content(root, rect, () => {
+          const listRect = { x: rect.x + 2, y: rect.y + 1, columns: rect.columns - 4, rows: rect.rows - 3 }
+          if (selected) {
+            Listbox.Root(frame, {
+              id: "pattern-action-list", agent: "hidden", value: "",
+              items: [
+                { value: "audition", label: "Audition one bar" },
+                { value: "load", label: "Load now" },
+                { value: "queue", label: "Queue for next bar" },
+              ],
+              onValueChange: (action) => browserAction(selected, action),
+            }, (list) => Listbox.Content(list, listRect))
+          } else if (state.items.length) {
+            Listbox.Root(frame, {
+              id: "saved-pattern-list", agent: "hidden",
+              items: state.items.map((entry, index) => ({ value: String(index), label: entry.label + "  " + entry.pattern.bpm + " BPM" })),
+              onValueChange: (value) => {
+                state.selected = state.items[Number(value)]
+                state.message = "Enter chooses  Esc goes back"
+              },
+            }, (list) => Listbox.Content(list, listRect))
+          }
+          const line = { ...listRect, y: rect.y + rect.rows - 2, rows: 1 }
+          text(frame, line.x, line.y, state.message, { fg: mutedInk }, line)
+        }))
+      }
       if (pickingSound) {
         const rect = center(frame.rect, Math.min(44, columns - 4), 6)
         Dialog.Root(frame, {
@@ -539,6 +617,7 @@ export function createSequencer(sound = false, realtime = false, onStep?: (laten
       accents[track][column] = !accents[track][column]
       grid[track][column] = true
     })
+    else if (key.base === "b") openBrowser(frame)
     else if (key.text === "/") openInputDialog("Prompt")
     else if (key.base === "i") {
       pickingSound = true

@@ -1,3 +1,5 @@
+import { readdir, readFile, stat } from "node:fs/promises"
+import { join } from "node:path"
 import { readFileSync, statSync, writeFileSync } from "node:fs"
 
 export const tracks = ["kick", "clap", "hat", "bass"]
@@ -31,7 +33,11 @@ export function emptyGrid() {
 export function readPattern(path: string): Pattern {
   const file = statSync(path)
   if (!file.isFile() || file.size > 65536) throw new Error("Expected a pattern file under 64 KB.")
-  const value = JSON.parse(readFileSync(path, "utf8")) as Partial<Pattern> & { version?: number } | null
+  return parsePattern(readFileSync(path, "utf8"))
+}
+
+function parsePattern(text: string): Pattern {
+  const value = JSON.parse(text) as Partial<Pattern> & { version?: number } | null
   if (!value || value.version !== 1 || typeof value.name !== "string" || !/^[ A-Za-z0-9_-]{1,32}$/.test(value.name) ||
       typeof value.bpm !== "number" || !Number.isInteger(value.bpm) || value.bpm < 40 || value.bpm > 240 ||
       typeof value.swing !== "number" || !Number.isInteger(value.swing) || value.swing < 50 || value.swing > 75 ||
@@ -52,6 +58,28 @@ export function readPattern(path: string): Pattern {
     throw new Error("Invalid pattern accents.")
   }
   return { sounds, accents, name: value.name, bpm: value.bpm, swing: value.swing, grid: value.grid, muted: value.muted }
+}
+
+export interface SavedPattern {
+  label: string
+  pattern: Pattern
+}
+
+export async function browsePatterns(directory: string): Promise<SavedPattern[]> {
+  const names = (await readdir(directory)).filter((name) => name.toLowerCase().endsWith(".json")).sort()
+  const entries: SavedPattern[] = []
+  for (const name of names) {
+    try {
+      const path = join(directory, name)
+      const file = await stat(path)
+      if (!file.isFile() || file.size > 65536) continue
+      const pattern = parsePattern(await readFile(path, "utf8"))
+      entries.push({ label: name.replace(/[\x00-\x1f\x7f]/g, "?"), pattern })
+    } catch {
+      // A folder can also contain unrelated JSON files.
+    }
+  }
+  return entries
 }
 
 export function savePattern(path: string, pattern: Pattern) {

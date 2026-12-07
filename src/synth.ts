@@ -91,9 +91,13 @@ export function createSynth() {
   let status = "Sound off"
   let blocked = false
 
-  function stop() {
+  function stopAudition() {
     preview?.kill()
     preview = null
+  }
+
+  function stop() {
+    stopAudition()
     player?.kill()
     player = null
     blocked = false
@@ -119,8 +123,8 @@ export function createSynth() {
     })
   }
 
-  function audition(track: number, variant: number) {
-    preview?.kill()
+  function auditionPcm(pcm: Buffer) {
+    stopAudition()
     const child = audioPlayer()
     preview = child
     function finish() {
@@ -129,12 +133,16 @@ export function createSynth() {
     child.on("error", finish)
     child.on("exit", finish)
     child.stdin?.on("error", finish)
+    child.stdin?.end(pcm)
+  }
+
+  function audition(track: number, variant: number) {
     const samples = soundSamples(track, variant)
     const pcm = Buffer.allocUnsafe(samples.length * 2)
     for (let i = 0; i < samples.length; i++) {
       pcm.writeInt16LE(Math.round(samples[i] * 32767), i * 2)
     }
-    child.stdin?.end(pcm)
+    auditionPcm(pcm)
   }
 
   function mix(hits: boolean[], muted: boolean[], frames: number, sounds: number[], accents: boolean[]) {
@@ -144,5 +152,5 @@ export function createSynth() {
     return scope
   }
 
-  return { start, stop, mix, audition, ready: () => !blocked, status: () => status }
+  return { start, stop, mix, audition, auditionPcm, stopAudition, ready: () => !blocked, status: () => status }
 }

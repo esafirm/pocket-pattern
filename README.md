@@ -32,6 +32,8 @@ Press **I** to choose a sound for the selected track. **↑/↓** auditions the 
 
 Press **X** to toggle an accent on the current pad. Accents play louder, appear as a plus on the grid, and are saved with the pattern. MCP clients can use `accent` with a track name and its accented steps.
 
+Press **B** to browse saved JSON patterns in your current directory. Select a pattern and choose **Audition**, **Load now**, or **Queue for next bar**. Audition plays one bar without changing the live pattern. Set `POCKET_PATTERN_LIBRARY` to browse another folder.
+
 Press **C** to queue a saved pattern for the next bar, and repeat to chain more. Each queued pattern plays for one bar and the last pattern loops. **Shift+C** clears the waiting patterns.
 
 Press **W** to export the current pattern as a one-bar 48 kHz mono WAV. The export includes the current tempo, swing, sound choices, accents, and mutes. Choose an unused output path.
