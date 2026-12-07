@@ -6,6 +6,8 @@ A 16-step terminal drum machine you can play with a mouse, a keyboard, or an MCP
 - Three presets, per-track mutes, and live pad editing.
 - Structured MCP snapshots and validated actions that update the running sequencer.
 
+[Watch the 12-second demo with sound](docs/pocket-pattern-demo.mp4?raw=1). It shows a playing beat, a proposed MCP edit, and the result of applying and undoing it.
+
 ## Run
 
 Use Node.js 24 or later and a terminal at least 44 columns by 16 rows. Install FFmpeg 5 or later with `ffplay` on your PATH for audio. Use `--silent` for visual-only playback.
@@ -113,11 +115,11 @@ Measured on an Apple M1 Pro (macOS arm64) with Node.js 26.13.0.
 
 | Runtime | First frame p50 | First frame p95 | Playback | View time p95 |
 | --- | ---: | ---: | ---: | ---: |
-| Node.js | 183.9 ms | 194.7 ms | 60.0 fps | 1.02 ms |
-| Native | 25.8 ms | 28.3 ms | 60.0 fps | 0.81 ms |
+| Node.js | 187.2 ms | 194.2 ms | 60.0 fps | 0.47 ms |
+| Native | 26.1 ms | 27.6 ms | 60.0 fps | 0.38 ms |
 
-The stripped executable is **2,698,688 bytes (2.70 MB)** and starts **7.1× faster** at the median in this harness. The reference post reports a 2.2 MB executable for its demo.
+The stripped executable is **2,748,848 bytes (2.75 MB)** and starts **7.2× faster** at the median in this harness. The reference post reports a 2.2 MB executable for its demo.
 
-Run `node bench.mjs --timing` to measure step scheduling under 6 ms of periodic CPU work every 13 ms for eight seconds. On the M1 Pro, the native build dispatched 67 steps with **3.94 ms p95 lateness** and **8.36 ms maximum lateness**. This measures when the scheduler generates a PCM block. Audio-device latency depends on FFmpeg and the output device.
+Run `node bench.mjs --timing` to measure step scheduling under 6 ms of periodic CPU work every 13 ms for eight seconds. On the M1 Pro, the native build dispatched 67 steps with **6.76 ms p95 lateness** and **7.64 ms maximum lateness**. This measures when the scheduler generates a PCM block. Audio-device latency depends on FFmpeg and the output device.
 
 Pocket Pattern was inspired by [the TR-808 terminal demo](https://x.com/RaillyHugo/status/2129426169153908783). See [third-party notices](THIRD_PARTY_NOTICES.md) for dependencies.
