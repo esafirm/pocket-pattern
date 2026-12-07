@@ -4,6 +4,7 @@ import { arch, cpus, platform, release } from "node:os"
 
 const native = "./dist/pocket-pattern"
 const runs = 20
+const timing = process.argv[2] === "--timing"
 const dimensions = { columns: 80, rows: 24 }
 const variants = [
   { name: "Node.js", argv: [process.execPath, "src/app.ts"] },
@@ -65,6 +66,10 @@ function run(argv, mode) {
 const bytes = statSync(native).size
 const results = []
 for (const { name, argv } of variants) {
+  if (timing) {
+    results.push({ runtime: name, ...await run(argv, "--timing") })
+    continue
+  }
   await run(argv, "--first-frame")
   const timings = []
   for (let i = 0; i < runs; i++) timings.push(await run(argv, "--first-frame"))
@@ -80,7 +85,7 @@ for (const { name, argv } of variants) {
 console.log(JSON.stringify({
   machine: { platform: platform(), release: release(), arch: arch(), cpu: cpus()[0].model, node: process.version },
   dimensions,
-  startupRuns: runs,
+  ...(timing ? { load: "6 ms of CPU work every 13 ms for 8 seconds" } : { startupRuns: runs }),
   nativeBytes: bytes,
   results,
 }, null, 2))

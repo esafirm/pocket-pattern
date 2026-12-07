@@ -81,7 +81,6 @@ export function createMixer() {
     return scope
   }
 
-
   return { mix, reset: () => { positions.fill(-1) } }
 }
 
@@ -138,13 +137,12 @@ export function createSynth() {
     child.stdin?.end(pcm)
   }
 
-  function mix(hits: boolean[], muted: boolean[], ms: number, sounds: number[], accents: boolean[]) {
-    const frames = Math.round(ms * SAMPLE_RATE / 1000)
-    const pcm = player && !blocked ? Buffer.allocUnsafe(frames * 2) : null
+  function mix(hits: boolean[], muted: boolean[], frames: number, sounds: number[], accents: boolean[]) {
+    const pcm = player ? Buffer.allocUnsafe(frames * 2) : null
     const scope = mixer.mix(hits, muted, frames, sounds, accents, pcm)
     if (pcm && player?.stdin) blocked = !player.stdin.write(pcm)
     return scope
   }
 
-  return { start, stop, mix, audition, status: () => status }
+  return { start, stop, mix, audition, ready: () => !blocked, status: () => status }
 }

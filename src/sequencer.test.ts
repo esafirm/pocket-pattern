@@ -3,12 +3,20 @@ import test from "node:test"
 import { mkdtempSync, readFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { createTestApp } from "tui"
+import { createTestApp, type Frame } from "tui"
 import { createAgent } from "tui/agent"
 import { createSequencer } from "./sequencer.ts"
 
+function testSequencer() {
+  const sequencer = createSequencer()
+  return { ...sequencer, view: (frame: Frame) => {
+    sequencer.advance(frame.time)
+    sequencer.view(frame)
+  } }
+}
+
 test("keyboard, mouse, and MCP edit the same live pattern", () => {
-  const app = createTestApp({ ...createSequencer(), columns: 80, rows: 24, mouse: true })
+  const app = createTestApp({ ...testSequencer(), columns: 80, rows: 24, mouse: true })
   const agent = createAgent(app)
   const state = () => agent.snapshot().components[0].state
   const act = (action: string, args: string[]) => agent.act({
@@ -89,7 +97,7 @@ test("saving and loading restores the pattern through the terminal dialog", () =
 })
 
 test("undo groups an MCP request and redo restores its applied edits", () => {
-  const sequencer = createSequencer()
+  const sequencer = testSequencer()
   const app = createTestApp({ ...sequencer, columns: 80, rows: 24 })
   const agent = createAgent({ ...app, screen: () => { sequencer.finishAgentEdit(); return app.screen() } })
   const state = () => agent.snapshot().components[0].state
@@ -180,7 +188,7 @@ test("queued patterns play for one bar each before the last one loops", () => {
   const dir = mkdtempSync(join(tmpdir(), "pocket-pattern-chain-"))
   const starter = join(dir, "starter.json")
   const fill = join(dir, "fill.json")
-  const app = createTestApp({ ...createSequencer(), columns: 80, rows: 24 })
+  const app = createTestApp({ ...testSequencer(), columns: 80, rows: 24 })
   const agent = createAgent(app)
   const state = () => agent.snapshot().components[0].state
   function enterPath(key: string, path: string) {
@@ -222,4 +230,18 @@ test("WAV export renders one swung bar as 48 kHz mono PCM", () => {
   assert.equal(wav.readUInt32LE(40), Math.round(240 / 124 * 48000) * 2)
   assert.equal(wav.length, wav.readUInt32LE(40) + 44)
   assert.ok(wav.subarray(44).some((byte) => byte !== 0))
+})
+
+test("the transport advances without rendering and preserves step order after a stall", () => {
+  const lateness: number[] = []
+  const sequencer = createSequencer(false, false, (delay) => lateness.push(delay))
+  sequencer.play(true)
+  sequencer.advance(0)
+  sequencer.advance(50)
+  sequencer.advance(500)
+  sequencer.advance(501)
+  assert.equal(lateness.length, 2)
+  assert.ok(lateness[1] > 350)
+  const app = createTestApp({ ...sequencer, columns: 80, rows: 24 })
+  assert.equal(createAgent(app).snapshot().components[0].state.step, 2)
 })

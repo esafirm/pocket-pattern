@@ -3,10 +3,12 @@ import { agentServer } from "tui/agent"
 import { createSequencer } from "./sequencer.ts"
 
 const mode = process.argv[2] ?? ""
-const measuring = mode === "--measure"
+const loadTest = mode === "--timing"
+const measuring = mode === "--measure" || loadTest
 const firstFrame = mode === "--first-frame"
 const benchmark = measuring || firstFrame
-const sequencer = createSequencer(!benchmark && mode !== "--silent")
+const stepDelays: number[] = []
+const sequencer = createSequencer(!benchmark && mode !== "--silent", true, measuring ? (delay) => stepDelays.push(delay) : undefined)
 const agent = agentServer({
   name: "pocket-pattern",
   allow: (action) => action.ref === "sequencer" &&
@@ -54,16 +56,28 @@ const app = runApp({
 if (firstFrame) {
   app.stop()
 } else if (measuring) {
+  const load = loadTest ? setInterval(() => {
+    const until = performance.now() + 6
+    while (performance.now() < until) {
+      // Simulate periodic work on the JS event loop.
+    }
+  }, 13) : null
   setTimeout(() => {
+    if (load !== null) clearInterval(load)
+    sequencer.stop()
     app.stop()
     drawTimes.sort((a, b) => a - b)
+    stepDelays.sort((a, b) => a - b)
     const duration = elapsed.at(-1)! - elapsed[0]
     console.log(JSON.stringify({
       frames: elapsed.length,
       fps: (elapsed.length - 1) / (duration / 1000),
+      stepCount: stepDelays.length,
+      stepLateP95Ms: stepDelays[Math.floor((stepDelays.length - 1) * 0.95)],
+      stepLateMaxMs: stepDelays.at(-1),
       drawP95Ms: drawTimes[Math.floor((drawTimes.length - 1) * 0.95)],
     }))
-  }, 3500)
+  }, loadTest ? 8000 : 3500)
 } else if (mode !== "mcp") {
   app.done().then((code) => {
     sequencer.stop()

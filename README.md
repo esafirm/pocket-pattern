@@ -105,7 +105,7 @@ npm run build
 npm run bench  # requires expect
 ```
 
-The benchmark starts each runtime 20 times in an 80×24 pseudo-terminal and measures from process launch through receipt of the first frame. It includes the PTY harness startup. Frame rate and p95 view time come from a three-second window of silent playback after warmup. View time includes the sequencer and mixer when a step advances. The pseudo-terminal measures frame delivery without a terminal emulator’s paint time.
+The benchmark starts each runtime 20 times in an 80×24 pseudo-terminal and measures from process launch through receipt of the first frame. It includes the PTY harness startup. Frame rate and p95 view time come from a three-second window of silent playback after warmup. View time measures terminal drawing. The playback timer schedules and mixes audio independently of the renderer. The pseudo-terminal measures frame delivery without a terminal emulator’s paint time.
 
 Measured on an Apple M1 Pro (macOS arm64) with Node.js 26.13.0.
 
@@ -115,5 +115,7 @@ Measured on an Apple M1 Pro (macOS arm64) with Node.js 26.13.0.
 | Native | 25.8 ms | 28.3 ms | 60.0 fps | 0.81 ms |
 
 The stripped executable is **2,698,688 bytes (2.70 MB)** and starts **7.1× faster** at the median in this harness. The reference post reports a 2.2 MB executable for its demo.
+
+Run `node bench.mjs --timing` to measure step scheduling under 6 ms of periodic CPU work every 13 ms for eight seconds. On the M1 Pro, the native build dispatched 67 steps with **3.94 ms p95 lateness** and **8.36 ms maximum lateness**. This measures when the scheduler generates a PCM block. Audio-device latency depends on FFmpeg and the output device.
 
 Pocket Pattern was inspired by [the TR-808 terminal demo](https://x.com/RaillyHugo/status/2129426169153908783). See [third-party notices](THIRD_PARTY_NOTICES.md) for dependencies.

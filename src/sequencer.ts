@@ -1,7 +1,7 @@
 import { basename } from "node:path"
 import { center, definePrimitive, Dialog, drawBox, Input, Listbox, paint, setCell, text, type Color, type Frame, type Key, type RootFunction, type RootProps } from "tui"
 import { editBeat, previewPrompt } from "./edits.ts"
-import { createSynth } from "./synth.ts"
+import { createSynth, SAMPLE_RATE } from "./synth.ts"
 import { exportWav } from "./wav.ts"
 
 import { emptyGrid, readPattern, savePattern, soundNames, stepDuration, steps, tracks, type Pattern } from "./pattern.ts"
@@ -97,7 +97,7 @@ function drawScope(frame: Frame, right: number, top: number, rows: number, sampl
   }
 }
 
-export function createSequencer(sound = false) {
+export function createSequencer(sound = false, realtime = false, onStep?: (latenessMs: number) => void) {
   const synth = createSynth()
   let grid: boolean[][] = []
   let accents = emptyGrid()
@@ -121,7 +121,9 @@ export function createSequencer(sound = false) {
   let column = 0
   let playing = false
   let playhead = -1
-  let due = 0
+  let due = -1
+  let timer: ReturnType<typeof setTimeout> | null = null
+  let sampleRemainder = 0
   let scope = new Float32Array(64)
   let scopeStart = 0
   let stepMs = 120
@@ -238,18 +240,38 @@ export function createSequencer(sound = false) {
     }
   }
 
+  function stop() {
+    if (timer !== null) clearTimeout(timer)
+    timer = null
+    playing = false
+    playhead = -1
+    synth.stop()
+  }
+
   function play(value: boolean) {
     if (playing === value) return
-    playing = value
+    if (!value) {
+      stop()
+      return
+    }
+    playing = true
     playhead = -1
-    due = 0
-    if (playing && soundEnabled) synth.start()
-    if (!playing) synth.stop()
+    due = -1
+    sampleRemainder = 0
+    if (soundEnabled) synth.start()
+    if (realtime) tick()
+  }
+
+  function tick() {
+    advance(performance.now())
+    const wait = synth.ready() ? Math.max(1, Math.ceil(due - performance.now())) : 4
+    timer = setTimeout(tick, wait)
   }
 
   function advance(now: number) {
-    if (!playing || now < due) return
-    if (due === 0 || now - due > 250) due = now
+    if (!playing || now < due || !synth.ready()) return
+    const lateness = due >= 0 ? now - due : 0
+    if (due < 0 || lateness >= stepMs) due = now
     if (playhead === steps - 1) {
       const next = queue.shift()
       if (next) {
@@ -260,13 +282,16 @@ export function createSequencer(sound = false) {
     playhead = (playhead + 1) % steps
     scopeStart = due
     stepMs = stepDuration(bpm, swing, playhead)
-    scope = synth.mix(grid.map((row) => row[playhead]), muted, stepMs, sounds, accents.map((row) => row[playhead]))
+    const exactFrames = stepMs * SAMPLE_RATE / 1000 + sampleRemainder
+    const frames = Math.round(exactFrames)
+    sampleRemainder = exactFrames - frames
+    scope = synth.mix(grid.map((row) => row[playhead]), muted, frames, sounds, accents.map((row) => row[playhead]))
     due += stepMs
+    onStep?.(lateness)
   }
 
   function view(frame: Frame) {
     Sequencer.Root(frame, { id: "sequencer", label: "Pocket Pattern", session }, () => {
-      advance(frame.time)
       if (playing) frame.animate()
       const { columns, rows } = frame.rect
       const layout = panelLayout(frame)
@@ -288,7 +313,7 @@ export function createSequencer(sound = false) {
       section(frame, right, scopeTop, scopeRows + 1, "Signal / 48 kHz", scopeColor)
       const status = playhead < 0 ? playLabel : `▶ Step ${String(playhead + 1).padStart(2, "0")} / 16`
       drawRight(scopeTop, " " + status + " ", scopeColor, panel)
-      const progress = playing ? Math.min(1, (frame.time - scopeStart) / stepMs) : -1
+      const progress = playing ? Math.min(1, ((realtime ? performance.now() : frame.time) - scopeStart) / stepMs) : -1
       drawScope(frame, right, scopeTop + 1, scopeRows, scope, progress)
 
       const queueLabel = queue.length ? " / " + queue.length + " queued" : ""
@@ -533,7 +558,7 @@ export function createSequencer(sound = false) {
   }
 
   const session = { describe }
-  return { view, keys, play, stop: synth.stop, finishAgentEdit: () => { agentEditing = false } }
+  return { view, keys, play, stop, advance, finishAgentEdit: () => { agentEditing = false } }
 }
 
 interface SequencerProps extends RootProps {
