@@ -1,12 +1,16 @@
 # Pocket Pattern
 
-A 16-step terminal drum machine you can play with a mouse, a keyboard, or an MCP client. Built with Vercel Labs’ [`tui`](https://github.com/vercel-labs/tui) and compiled to a native executable with [`scriptc`](https://www.npmjs.com/package/scriptc).
+A 16-step drum machine for your terminal. Lay down a beat with your keyboard or mouse, or ask an MCP agent for a fill and review the changes while the beat plays.
 
-- Four synthesized voices at 48 kHz with a live waveform, tempo, and swing.
-- Three presets, per-track mutes, and live pad editing.
-- Structured MCP snapshots and validated actions that update the running sequencer.
+![Pocket Pattern during playback with the Hat voice selected and the latest MCP edit visible](docs/pocket-pattern.png)
 
-[Watch the 12-second demo with sound](docs/pocket-pattern-demo.mp4?raw=1). It shows a playing beat, a proposed MCP edit, and the result of applying and undoing it.
+[Watch the 12-second demo with sound](docs/pocket-pattern-demo.mp4?raw=1)
+
+- **Play.** Shape kick, clap, hat, and bass with swappable sounds, accents, tempo, and swing.
+- **Edit live.** Preview the pads an agent wants to change. Apply the whole batch with **Enter** or dismiss it with **Esc**.
+- **Keep the take.** Save patterns, audition and queue fills, or export a one-bar 48 kHz WAV.
+
+Built with Vercel Labs’ [`tui`](https://github.com/vercel-labs/tui) and compiled with [`scriptc`](https://www.npmjs.com/package/scriptc).
 
 ## Run
 
@@ -67,7 +71,9 @@ Paste a prompt into Codex. The MCP client interprets the request and edits the l
 
 > Pause Pocket Pattern and tell me which steps are active on each track.
 
-Each MCP request previews its edits in the sequencer. The grid marks added, removed, and accented pads. Press **Enter** to apply the batch or **Esc** to discard it.
+Each MCP request previews its edits in the sequencer. The grid marks added, removed, and accented pads. Press **Enter** to apply the batch, **Esc** to discard it, or **U** to undo it after applying.
+
+![A pending MCP edit highlights nine changed pads while the original beat plays](docs/mcp-preview.png)
 
 ### Other MCP clients
 
