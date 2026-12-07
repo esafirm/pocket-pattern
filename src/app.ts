@@ -1,5 +1,5 @@
 import { matchesShortcut, runApp } from "tui"
-import { agentServer } from "tui/agent"
+import { patternAgent } from "./mcp.ts"
 import { createSequencer } from "./sequencer.ts"
 
 const mode = process.argv[2] ?? ""
@@ -9,11 +9,6 @@ const firstFrame = mode === "--first-frame"
 const benchmark = measuring || firstFrame
 const stepDelays: number[] = []
 const sequencer = createSequencer(!benchmark && mode !== "--silent", true, measuring ? (delay) => stepDelays.push(delay) : undefined)
-const agent = agentServer({
-  name: "pocket-pattern",
-  allow: (action) => action.ref === "sequencer" &&
-    ["pattern", "accent", "tempo", "swing", "transport"].includes(action.action),
-})
 const elapsed: number[] = []
 const drawTimes: number[] = []
 if (measuring) sequencer.play(true)
@@ -21,17 +16,7 @@ if (measuring) sequencer.play(true)
 const app = runApp({
   mouse: true,
   fps: firstFrame ? undefined : 60,
-  agent: benchmark ? undefined : {
-    serve: agent.serve,
-    listen: (app) => agent.listen({
-      ...app,
-      // tui takes a screen snapshot at the end of each act request.
-      screen: () => {
-        sequencer.finishAgentEdit()
-        return app.screen()
-      },
-    }),
-  },
+  agent: benchmark ? undefined : patternAgent(sequencer.proposeAgentEdits),
   view: (frame) => {
     if (!measuring) {
       sequencer.view(frame)

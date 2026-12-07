@@ -18,5 +18,11 @@
   },
   "devDependencies": {
     "scriptc": "0.5.0"
+  },
+  "imports": {
+    "#pocket-tui-transport": {
+      "scriptc": "./src/tui-transport-native.ts",
+      "default": "./src/tui-transport-node.ts"
+    }
   }
 }

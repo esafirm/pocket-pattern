@@ -26,7 +26,7 @@ Press **Space** to play or pause. Pick a voice with **1–4**, **↑/↓**, or t
 
 Use **S** to save a new JSON pattern file and **L** to load one. Enter a file path in the dialog. The file stores the grid, tempo, swing, and track mutes. Choose an unused path when saving.
 
-Press **U** to undo and **R** to redo pattern changes. One MCP request is one undo step, including any edits applied before a later action fails.
+Press **U** to undo and **R** to redo pattern changes. Each accepted MCP batch is one undo step.
 
 Press **I** to choose a sound for the selected track. **↑/↓** auditions the highlighted sound when audio is enabled. **Enter** applies it and **Esc** cancels. Sound choices are saved with the pattern.
 
@@ -63,7 +63,7 @@ Paste a prompt into Codex. The MCP client interprets the request and edits the l
 
 > Pause Pocket Pattern and tell me which steps are active on each track.
 
-Watch the grid, playhead, and latest MCP edit in the sequencer as the request runs.
+Each MCP request previews its edits in the sequencer. The grid marks added, removed, and accented pads. Press **Enter** to apply the batch or **Esc** to discard it.
 
 ### Other MCP clients
 
@@ -82,7 +82,7 @@ Configure a local stdio server with the absolute binary path and the `mcp` argum
 
 ### MCP tools
 
-The MCP server connects to the most recently started local instance for your user. Call `snapshot` to read the tempo, swing, playhead, mutes, active steps, and command syntax. Pass one or more steps to `act`:
+The MCP server connects to the most recently started local instance for your user. Call `snapshot` to read the tempo, swing, playhead, mutes, active steps, and command syntax. Pass one or more steps to `act`. The whole batch is validated before it is shown. A response with `pending: true` is waiting for terminal approval. A rejected batch leaves the live state intact.
 
 ```json
 {

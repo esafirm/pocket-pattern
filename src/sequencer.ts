@@ -1,5 +1,6 @@
 import { basename } from "node:path"
 import { center, definePrimitive, Dialog, drawBox, Input, Listbox, paint, setCell, text, type Color, type Frame, type Key, type RootFunction, type RootProps } from "tui"
+import type { AgentStep } from "tui/agent"
 import { editBeat, previewPrompt } from "./edits.ts"
 import { createSynth, SAMPLE_RATE } from "./synth.ts"
 import { exportWav } from "./wav.ts"
@@ -113,10 +114,10 @@ export function createSequencer(sound = false, realtime = false, onStep?: (laten
   let inputError = ""
   let proposal: ReturnType<typeof previewPrompt> | null = null
   let proposalBaseline = ""
+  let proposalFromMcp = false
   const queue: { label: string; pattern: Pattern }[] = []
   const undo: Pattern[] = []
   const redo: Pattern[] = []
-  let agentEditing = false
   let track = 0
   let column = 0
   let playing = false
@@ -160,18 +161,13 @@ export function createSequencer(sound = false, realtime = false, onStep?: (laten
     }
   }
 
-  function editPattern(change: () => void, agent = false) {
-    if (agent && agentEditing) {
-      change()
-      return
-    }
+  function editPattern(change: () => void) {
     const before = currentPattern()
     change()
     if (JSON.stringify(before) === JSON.stringify(currentPattern())) return
     undo.push(before)
     if (undo.length > 64) undo.shift()
     redo.length = 0
-    if (agent) agentEditing = true
   }
 
   function togglePad() {
@@ -209,6 +205,7 @@ export function createSequencer(sound = false, realtime = false, onStep?: (laten
         const draft = currentPattern()
         const baseline = JSON.stringify(draft)
         proposal = previewPrompt(path, draft)
+        proposalFromMcp = false
         proposalBaseline = baseline
         inputDialog = ""
         return
@@ -238,6 +235,54 @@ export function createSequencer(sound = false, realtime = false, onStep?: (laten
     } catch (error) {
       inputError = error instanceof Error ? error.message : String(error)
     }
+  }
+
+  function proposeAgentEdits(edits: readonly AgentStep[]) {
+    try {
+      if (proposal || inputDialog || pickingSound) throw new Error("Finish the open edit first.")
+      if (edits.length === 0 || edits.length > 16) throw new Error("Expected 1–16 edits.")
+      const pattern = currentPattern()
+      const baseline = JSON.stringify(pattern)
+      const changes: string[] = []
+      let transport = ""
+      for (const edit of edits) {
+        if (edit.ref !== "sequencer" && edit.ref !== "Pocket Pattern") throw new Error("Expected the sequencer ref.")
+        if (edit.args.length > steps + 1) throw new Error("Too many arguments for an edit.")
+        if (edit.action === "transport") {
+          if (edit.args.length !== 1 || (edit.args[0] !== "play" && edit.args[0] !== "pause")) {
+            throw new Error("Expected play or pause.")
+          }
+          transport = edit.args[0]
+        } else {
+          changes.push(editBeat(pattern, edit.action, edit.args))
+        }
+      }
+      if (transport) changes.push("Transport → " + transport)
+      proposal = { pattern, changes, transport }
+      proposalBaseline = baseline
+      proposalFromMcp = true
+      return { ok: true, error: "", pending: true, preview: changes }
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error), pending: false, preview: [] as string[] }
+    }
+  }
+
+  function finishProposal(apply: boolean) {
+    const pending = proposal
+    proposal = null
+    if (!pending) return
+    const source = proposalFromMcp ? "MCP" : "Prompt"
+    if (!apply) {
+      lastEdit = source + " canceled"
+      return
+    }
+    if (JSON.stringify(currentPattern()) !== proposalBaseline) {
+      lastEdit = "Pattern changed. Preview the edit again."
+      return
+    }
+    editPattern(() => restorePattern(pending.pattern))
+    if (pending.transport) play(pending.transport === "play")
+    lastEdit = source + " applied"
   }
 
   function stop() {
@@ -308,7 +353,9 @@ export function createSequencer(sound = false, realtime = false, onStep?: (laten
       const playLabel = playing ? "▶ Playing" : "■ Paused"
       const header = expanded ? 1 : 0
       text(frame, 2, header, "Pocket Pattern", { bold: true, fg: ink })
-      drawRight(header, `${bpm} BPM / ${swing}% swing`, ink)
+      const showBpm = proposal?.pattern.bpm ?? bpm
+      const showSwing = proposal?.pattern.swing ?? swing
+      drawRight(header, `${showBpm} BPM / ${showSwing}% swing`, showBpm !== bpm || showSwing !== swing ? agentColor : ink)
 
       section(frame, right, scopeTop, scopeRows + 1, "Signal / 48 kHz", scopeColor)
       const status = playhead < 0 ? playLabel : `▶ Step ${String(playhead + 1).padStart(2, "0")} / 16`
@@ -340,6 +387,16 @@ export function createSequencer(sound = false, realtime = false, onStep?: (laten
         })
         for (let i = 0; i < steps; i++) {
           const x = padStart + i * padWidth + Math.floor(i / 4) * groupGap
+          if (proposal) {
+            const next = proposal.pattern.grid[row][i]
+            const changed = next !== grid[row][i] || proposal.pattern.accents[row][i] !== accents[row][i]
+            if (changed) {
+              const mark = next !== grid[row][i] ? (next ? "+" : "−") : "✦"
+              const tint = next ? "#70DFC9" : "#FF887F"
+              text(frame, x, y, mark.padEnd(padWidth - 1), { fg: "#171425", bg: tint, bold: true })
+              continue
+            }
+          }
           const active = grid[row][i] && !muted[row]
           const selected = row === track && i === column
           const current = i === playhead
@@ -351,14 +408,22 @@ export function createSequencer(sound = false, realtime = false, onStep?: (laten
         }
       }
 
-      section(frame, right, agentTop, expanded ? 3 : 2, "Agent / MCP", agentColor)
+      const agentTitle = proposal ? (proposalFromMcp ? "MCP preview" : "Preview prompt") : "Agent / MCP"
+      section(frame, right, agentTop, expanded ? 3 : 2, agentTitle, agentColor)
       const clip = { x: 3, y: agentTop + 1, columns: right - 4, rows: 2 }
       const prompt = expanded
         ? '/ prompt: "Add a hat on step 16"  •  MCP available'
         : '/ prompt: "Add a hat on step 16"'
-      text(frame, 3, agentTop + 1, !expanded && lastEdit ? lastEdit : "› " + prompt, { fg: ink }, clip)
-      if (expanded) {
-        text(frame, 3, agentTop + 2, lastEdit || "Waiting for an MCP edit", { fg: lastEdit ? agentColor : mutedInk }, clip)
+      const ready = "Enter apply  Esc cancel"
+      if (proposal) {
+        const summary = proposalSummary(proposal.pattern, proposal.transport)
+        text(frame, 3, agentTop + 1, expanded ? summary : ready + (proposal.transport ? "  /  " + proposal.transport : ""), { fg: ink }, clip)
+        if (expanded) text(frame, 3, agentTop + 2, ready + "  + add  − remove  ✦ accent", { fg: agentColor }, clip)
+      } else {
+        text(frame, 3, agentTop + 1, !expanded && lastEdit ? lastEdit : "› " + prompt, { fg: ink }, clip)
+        if (expanded) {
+          text(frame, 3, agentTop + 2, lastEdit || "Waiting for an MCP edit", { fg: lastEdit ? agentColor : mutedInk }, clip)
+        }
       }
 
       const footer = agentTop + (expanded ? 4 : 3)
@@ -386,36 +451,6 @@ export function createSequencer(sound = false, realtime = false, onStep?: (laten
           text(frame, rect.x + 2, rect.y + 4, "↑↓ audition  Enter apply  Esc cancel", { fg: mutedInk })
         }))
       }
-      if (proposal) {
-        const pending = proposal
-        const rect = center(frame.rect, Math.min(64, columns - 4), pending.changes.length + 5)
-        Dialog.Root(frame, {
-          id: "proposal", open: true, title: "Preview prompt", agent: "hidden",
-          onOpenChange: (open) => { if (!open) proposal = null },
-        }, (root) => Dialog.Content(root, rect, () => {
-          const clip = { x: rect.x + 2, y: rect.y + 1, columns: rect.columns - 4, rows: pending.changes.length }
-          for (let i = 0; i < pending.changes.length; i++) {
-            text(frame, clip.x, clip.y + i, pending.changes[i], { fg: ink }, clip)
-          }
-          Listbox.Root(frame, {
-            id: "apply-prompt", agent: "hidden",
-            items: [{ value: "apply", label: "Apply changes" }, { value: "cancel", label: "Cancel" }],
-            onValueChange: (value) => {
-              proposal = null
-              if (value !== "apply") return
-              if (JSON.stringify(currentPattern()) !== proposalBaseline) {
-                lastEdit = "Pattern changed. Preview your prompt again."
-                return
-              }
-              editPattern(() => restorePattern(pending.pattern))
-              if (pending.transport) play(pending.transport === "play")
-              lastEdit = "Prompt applied"
-            },
-          }, (list) => Listbox.Content(list, {
-            x: rect.x + 2, y: rect.y + pending.changes.length + 2, columns: rect.columns - 4, rows: 2,
-          }))
-        }))
-      }
       if (inputDialog) {
         const rect = center(frame.rect, Math.min(64, columns - 4), 6)
         Dialog.Root(frame, {
@@ -435,8 +470,28 @@ export function createSequencer(sound = false, realtime = false, onStep?: (laten
     })
   }
 
+  function proposalSummary(pattern: Pattern, transport: string) {
+    let pads = 0
+    for (let row = 0; row < tracks.length; row++) {
+      for (let i = 0; i < steps; i++) {
+        if (grid[row][i] !== pattern.grid[row][i] || accents[row][i] !== pattern.accents[row][i]) pads++
+      }
+    }
+    const summary: string[] = []
+    if (pads) summary.push(pads + (pads === 1 ? " pad" : " pads"))
+    if (pattern.bpm !== bpm) summary.push(pattern.bpm + " BPM")
+    if (pattern.swing !== swing) summary.push(pattern.swing + "% swing")
+    if (transport) summary.push(transport)
+    return summary.join("  /  ") || "No pattern changes"
+  }
+
   function keys(key: Key, frame: Frame) {
     if (key.ctrl || key.alt) return false
+    if (proposal) {
+      if (key.name === "enter") finishProposal(true)
+      else if (key.name === "escape") finishProposal(false)
+      return true
+    }
     if (key.name === "left") column = (column + steps - 1) % steps
     else if (key.name === "right") column = (column + 1) % steps
     else if (key.name === "up") track = (track + tracks.length - 1) % tracks.length
@@ -513,11 +568,13 @@ export function createSequencer(sound = false, realtime = false, onStep?: (laten
     return true
   }
 
-  function describe(frame: Frame) {
+  function describe() {
     const state: Record<string, string | number | boolean | string[]> = {
-      bpm, swing, playing, step: playhead + 1, preset: presets[preset].name,
+      bpm, swing, playing, step: playhead + 1, preset: patternName,
       muted: tracks.filter((_, row) => muted[row]),
       selectedVoice: tracks[track],
+      previewPending: proposal !== null,
+      approval: "MCP edits are previews. The terminal user applies them with Enter or cancels with Esc.",
       queuedPatterns: queue.map((item) => item.label),
       sounds: sounds.map((sound, row) => soundNames[row][sound]),
       commands,
@@ -526,44 +583,29 @@ export function createSequencer(sound = false, realtime = false, onStep?: (laten
       state[tracks[row] + "Accents"] = accents[row].flatMap((on, i) => on ? [String(i + 1)] : [])
       state[tracks[row]] = grid[row].flatMap((on, i) => on ? [String(i + 1)] : [])
     }
-    function apply(action: string, args: readonly string[]) {
-      try {
-        const draft = currentPattern()
-        const label = editBeat(draft, action, args)
-        editPattern(() => restorePattern(draft), true)
-        lastEdit = "MCP / " + label
-        frame.redraw()
-        return ""
-      } catch (error) {
-        return error instanceof Error ? error.message : String(error)
-      }
+    function propose(action: string, args: readonly string[]) {
+      return proposeAgentEdits([{ ref: "sequencer", action, args }]).error
     }
     return {
       state,
       items: tracks.map((name) => ({ value: name, label: name })),
       actions: {
-        pattern: (args: readonly string[]) => apply("pattern", args),
-        accent: (args: readonly string[]) => apply("accent", args),
-        tempo: (args: readonly string[]) => apply("tempo", args),
-        swing: (args: readonly string[]) => apply("swing", args),
-        transport: (args: readonly string[]) => {
-          if (args.length !== 1 || (args[0] !== "play" && args[0] !== "pause")) return "Expected play or pause."
-          play(args[0] === "play")
-          lastEdit = `MCP / transport → ${args[0]}`
-          frame.redraw()
-          return ""
-        },
+        pattern: (args: readonly string[]) => propose("pattern", args),
+        accent: (args: readonly string[]) => propose("accent", args),
+        tempo: (args: readonly string[]) => propose("tempo", args),
+        swing: (args: readonly string[]) => propose("swing", args),
+        transport: (args: readonly string[]) => propose("transport", args),
       },
     }
   }
 
   const session = { describe }
-  return { view, keys, play, stop, advance, finishAgentEdit: () => { agentEditing = false } }
+  return { view, keys, play, stop, advance, proposeAgentEdits }
 }
 
 interface SequencerProps extends RootProps {
   session: {
-    describe: (frame: Frame) => {
+    describe: () => {
       state: Record<string, string | number | boolean | string[]>
       items: { value: string; label: string }[]
       actions: Record<string, (args: readonly string[]) => string>
@@ -577,6 +619,6 @@ const Sequencer = definePrimitive<null, null, SequencerProps, {
   name: "step-sequencer",
   state: () => null,
   api: () => null,
-  agent: (root) => root.props.session.describe(root.frame),
+  agent: (root) => root.props.session.describe(),
   slots: (_slot, Root) => ({ Root }),
 })

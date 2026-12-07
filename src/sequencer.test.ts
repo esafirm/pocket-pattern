@@ -16,12 +16,15 @@ function testSequencer() {
 }
 
 test("keyboard, mouse, and MCP edit the same live pattern", () => {
-  const app = createTestApp({ ...testSequencer(), columns: 80, rows: 24, mouse: true })
+  const sequencer = testSequencer()
+  const app = createTestApp({ ...sequencer, columns: 80, rows: 24, mouse: true })
   const agent = createAgent(app)
   const state = () => agent.snapshot().components[0].state
-  const act = (action: string, args: string[]) => agent.act({
-    steps: [{ ref: "sequencer", action, args }],
-  })
+  function act(action: string, args: string[]) {
+    const result = sequencer.proposeAgentEdits([{ ref: "sequencer", action, args }])
+    if (result.pending) app.press("enter")
+    return result
+  }
 
   const initial = agent.snapshot().components[0]
   assert.deepEqual(initial.actions.slice().sort(), ["accent", "pattern", "swing", "tempo", "transport"])
@@ -35,7 +38,7 @@ test("keyboard, mouse, and MCP edit the same live pattern", () => {
   assert.deepEqual(state().kick, ["1", "5", "9", "13"])
   assert.equal(act("pattern", ["hat", "2", "6"]).ok, true)
   assert.deepEqual(state().hat, ["2", "6"])
-  assert.match(app.screen().join("\n"), /MCP \/ hat/)
+  assert.match(app.screen().join("\n"), /MCP applied/)
   assert.equal(act("pattern", ["hat", "17"]).ok, false)
   assert.deepEqual(state().hat, ["2", "6"])
   assert.equal(act("tempo", ["132"]).ok, true)
@@ -99,15 +102,17 @@ test("saving and loading restores the pattern through the terminal dialog", () =
 test("undo groups an MCP request and redo restores its applied edits", () => {
   const sequencer = testSequencer()
   const app = createTestApp({ ...sequencer, columns: 80, rows: 24 })
-  const agent = createAgent({ ...app, screen: () => { sequencer.finishAgentEdit(); return app.screen() } })
+  const agent = createAgent(app)
   const state = () => agent.snapshot().components[0].state
   app.press("enter")
-  const result = agent.act({ steps: [
+  const result = sequencer.proposeAgentEdits([
     { ref: "sequencer", action: "tempo", args: ["128"] },
     { ref: "sequencer", action: "pattern", args: ["hat", "16"] },
-  ] })
+  ])
   assert.equal(result.ok, true)
-  assert.equal(agent.act({ steps: [{ ref: "sequencer", action: "swing", args: ["60"] }] }).ok, true)
+  app.press("enter")
+  assert.equal(sequencer.proposeAgentEdits([{ ref: "sequencer", action: "swing", args: ["60"] }]).ok, true)
+  app.press("enter")
   app.press("u")
   assert.equal(state().swing, 54)
   assert.equal(state().bpm, 128)
@@ -180,6 +185,7 @@ test("accents enable a pad and are removed when that pad is switched off", () =>
   assert.ok(!state().kick.includes("2"))
   const accent = agent.act({ steps: [{ ref: "sequencer", action: "accent", args: ["hat", "16"] }] })
   assert.equal(accent.ok, true)
+  app.press("enter")
   assert.deepEqual(state().hatAccents, ["16"])
   assert.ok(state().hat.includes("16"))
 })
@@ -244,4 +250,32 @@ test("the transport advances without rendering and preserves step order after a 
   assert.ok(lateness[1] > 350)
   const app = createTestApp({ ...sequencer, columns: 80, rows: 24 })
   assert.equal(createAgent(app).snapshot().components[0].state.step, 2)
+})
+
+test("MCP batches preview changed pads, cancel cleanly, and reject invalid edits atomically", () => {
+  const sequencer = testSequencer()
+  const app = createTestApp({ ...sequencer, columns: 80, rows: 24 })
+  const state = () => createAgent(app).snapshot().components[0].state
+  const tempo = { ref: "sequencer", action: "tempo", args: ["133"] }
+  const hat = { ref: "sequencer", action: "pattern", args: ["hat", "16"] }
+  assert.equal(sequencer.proposeAgentEdits([tempo, { ...hat, ref: "bad-ref" }]).ok, false)
+  assert.equal(state().bpm, 124)
+  assert.equal(state().previewPending, false)
+  assert.equal(sequencer.proposeAgentEdits([tempo, { ...hat, args: ["hat", "17"] }]).ok, false)
+  assert.equal(state().bpm, 124)
+  const preview = sequencer.proposeAgentEdits([tempo, hat])
+  assert.equal(preview.pending, true)
+  app.frame.redraw()
+  assert.match(app.screen().join("\n"), /MCP preview/)
+  const row = app.find("  hat")!.y
+  assert.match(app.screen()[row], /−.*\+/)
+  assert.equal(state().bpm, 124)
+  assert.deepEqual(state().hat, ["3", "7", "11", "15"])
+  app.press("escape")
+  assert.equal(state().previewPending, false)
+  assert.equal(state().bpm, 124)
+  sequencer.proposeAgentEdits([tempo, hat])
+  app.press("enter")
+  assert.equal(state().bpm, 133)
+  assert.deepEqual(state().hat, ["16"])
 })
